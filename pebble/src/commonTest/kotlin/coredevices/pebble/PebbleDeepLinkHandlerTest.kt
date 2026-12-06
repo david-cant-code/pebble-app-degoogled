@@ -39,8 +39,12 @@ class PebbleDeepLinkHandlerTest {
         assertNull(parseAddStoreFeedFrom(uri))
     }
 
-    @Test fun gravelRefusesTheRingCompanionRequestOnly() {
+    @Test fun gravelRefusesTheRingCompanionRequestAndTheRebbleSignInLink() {
         assertTrue(RealPebbleDeepLinkHandler.refusedByGravel(Uri.parse("pebble://register-index-companion").host))
+        assertTrue(RealPebbleDeepLinkHandler.refusedByGravel(Uri.parse("pebble://custom-boot-config-url/https%3A%2F%2Fboot.rebble.io%2Fapi%2Fstage2%2F%3Faccess_token%3Dabc%26t%3D1").host))
+        assertFalse(RealPebbleDeepLinkHandler.refusedByGravel(Uri.parse("pebble://appstore/abc").host))
+        assertFalse(RealPebbleDeepLinkHandler.refusedByGravel(Uri.parse("pebble://add-store-feed/a/b").host))
+        assertFalse(RealPebbleDeepLinkHandler.refusedByGravel(Uri.parse("pebble://navbar/watches").host))
         assertFalse(RealPebbleDeepLinkHandler.refusedByGravel(Uri.parse("pebble://show-watches").host))
         assertFalse(RealPebbleDeepLinkHandler.refusedByGravel(null))
     }

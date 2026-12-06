@@ -1,34 +1,21 @@
 package com.anopticlabs.gravel
 
-import coredevices.coreapp.TrackedTree
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Rebble dictation stays unplugged, checked as source text over the code lines of tracked Kotlin in every non-test
- * source set outside iosApp and the engine submodules: no code outside the two Rebble speech classes names them,
- * their own files declare nothing at the top level but their class and private declarations and use no Koin, the
- * router's Rebble leg is NullTranscriptionProvider, and `CommonAppDelegate.init()` moves stored Rebble modes before
- * the model migration. A class reached by reflection, or a file git does not track yet, is not covered.
+ * Rebble dictation stays unplugged, checked as source text over the code lines of [MainKotlin.files]: no code outside
+ * the two Rebble speech classes names them, their own files declare nothing at the top level but their class and
+ * private declarations and use no Koin, the router's Rebble leg is NullTranscriptionProvider, and
+ * `CommonAppDelegate.init()` moves stored Rebble modes before the model migration. A class reached by reflection, or a
+ * file git does not track yet, is not covered.
  */
 class RebbleSpeechSentinelTest {
 
-    private val sources by lazy {
-        TrackedTree.files
-            .filter { it.endsWith(".kt") && !it.startsWith("iosApp/") }
-            .filter { path -> TrackedTree.submodulePaths.none { path.startsWith("$it/") } }
-            .filter { path -> sourceSet(path)?.let { !it.endsWith("Test") && it != "test" } == true }
-    }
+    private val sources get() = MainKotlin.files
 
-    private fun sourceSet(path: String): String? =
-        Regex("""(?:^|/)src/([^/]+)/""").find(path)?.groupValues?.get(1)
-
-    private fun codeLines(path: String): List<IndexedValue<String>> =
-        TrackedTree.file(path).readLines().withIndex().filterNot { (_, line) ->
-            val code = line.trim()
-            code.startsWith("//") || code.startsWith("/*") || code.startsWith("*/") || code.startsWith("* ") || code == "*"
-        }
+    private fun codeLines(path: String) = MainKotlin.codeLines(path)
 
     @Test
     fun noOtherCodeNamesTheRebbleSpeechClasses() {

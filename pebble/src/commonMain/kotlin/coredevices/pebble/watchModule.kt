@@ -5,6 +5,8 @@ import com.algolia.client.api.SearchClient
 import com.anopticlabs.gravel.firmware.PebbleOsChangelogListSource
 import com.anopticlabs.gravel.pkjs.UnreportedNetworkDenyEnforcement
 import com.anopticlabs.gravel.places.BuiltInPlaces
+import com.anopticlabs.gravel.rebble.NoBootConfig
+import com.anopticlabs.gravel.rebble.SignedOutPebbleAccount
 import com.anopticlabs.gravel.ui.AppSetupSpeech
 import com.anopticlabs.gravel.ui.NotebookSetupViewModel
 import com.anopticlabs.gravel.ui.SetupSpeech
@@ -18,10 +20,8 @@ import coredevices.pebble.account.FirestoreLockerDao
 import coredevices.pebble.account.LibPebbleLockerProxy
 import coredevices.pebble.account.PebbleAccount
 import coredevices.pebble.account.PebbleTokenProvider
-import coredevices.pebble.account.RealBootConfigProvider
 import coredevices.pebble.account.RealFirestoreKnownWatchesSync
 import coredevices.pebble.account.RealFirestoreLocker
-import coredevices.pebble.account.RealPebbleAccount
 import coredevices.pebble.firmware.BatteryChargedNotifier
 import coredevices.pebble.firmware.Cohorts
 import coredevices.pebble.firmware.FirmwareArtifactExpectations
@@ -146,7 +146,8 @@ val watchModule = module {
         RealBatteryChargedNotifier(get()) { postWatchFullyChargedNotification(appContext, it) }
     }
     factory<Clock> { Clock.System }
-    singleOf(::RealPebbleAccount) bind PebbleAccount::class
+    // Gravel: no Rebble sign-in (DESIGN_NOTES "Rebble services").
+    single<PebbleAccount> { SignedOutPebbleAccount }
     single { FirestoreLockerDao { get() } }
     single { FirestoreKnownWatchesDao { get() } }
     // Fork: pins useGoogleFit=false on Android; see PlatformHealthManager.
@@ -197,7 +198,7 @@ val watchModule = module {
             }
         }
     } bind LibPebbleLockerProxy::class
-    factoryOf(::RealBootConfigProvider) bind BootConfigProvider::class
+    single<BootConfigProvider> { NoBootConfig }
     factoryOf(::RealPebbleWebServices) binds arrayOf(WebServices::class, PebbleWebServices::class)
     singleOf(::RealPebbleDeepLinkHandler) bind PebbleDeepLinkHandler::class
     factory {

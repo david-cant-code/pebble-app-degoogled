@@ -307,6 +307,26 @@ Only at each launch, before the model migration, and moves or drops a
 stashed one (its KDoc says which). The Rebble-mode branches
 named elsewhere in these notes stay in the code.
 
+Rebble sign-in is unplugged at the account seam: `watchModule` binds
+`SignedOutPebbleAccount` and `NoBootConfig` where upstream binds
+`RealPebbleAccount` and `RealBootConfigProvider`, whose files stay in
+the tree. Code that reads the account finds it signed out, a token
+handed to it is dropped, and there is no boot config to read, so
+watchapps get an empty account token. `refusedByGravel` refuses the
+sign-in return link (`pebble://custom-boot-config-url`), and turning on
+a rebble.io store source no longer opens Rebble's sign-in page.
+`MainActivity`, `CoreDeepLinkHandler` and `AppNavHost` log an incoming
+link by its scheme and host only (`linkForLog`). When a launch finds
+sign-in data an earlier version stored (the token, developer-portal ID,
+boot-config URL, cached boot config and its fetch time),
+`removeRebbleSignIn` first runs `emptyLogCopies`, which empties the app
+log and deletes the log's rotated copy, the last Export logs dump and
+the old export zips, because earlier versions also logged the sign-in
+link and boot config; it then deletes that data, even when a copy could
+not be deleted. Putting the upstream classes back still builds;
+`RebbleSignInSentinelTest` reads the tracked source and the instrumented
+`RebbleSignInGraphTest` checks the running app's graph.
+
 ## Watchapp permissions (phone-side network and location)
 
 Third-party watchapps and watchfaces ship companion JavaScript (PebbleKit

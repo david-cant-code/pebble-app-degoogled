@@ -4,7 +4,10 @@ import PlatformContext
 import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.app.moveRebbleSpeechModesToLocal
 import com.anopticlabs.gravel.models.ModelCatalog
+import com.anopticlabs.gravel.app.emptyLogCopies
+import com.anopticlabs.gravel.rebble.removeRebbleSignIn
 import coredevices.coreapp.util.notifyLocal
+import io.rebble.libpebblecommon.util.getTempFilePath
 import com.russhwolf.settings.Settings
 import coredevices.CoreBackgroundSync
 import coredevices.ExperimentalDevices
@@ -14,6 +17,7 @@ import coredevices.analytics.setUser
 import coredevices.coreapp.api.BugReports
 import coredevices.coreapp.ui.screens.SHOWN_ONBOARDING
 import coredevices.coreapp.util.AppUpdate
+import coredevices.coreapp.util.FileLogWriter
 import coredevices.firestore.UsersDao
 import coredevices.pebble.PebbleAppDelegate
 import coredevices.pebble.account.FirestoreKnownWatchesSync
@@ -178,6 +182,7 @@ class CommonAppDelegate(
     private val firestoreKnownWatchesSync: FirestoreKnownWatchesSync,
     private val libPebble: LibPebble,
     private val platformHealthSync: PlatformHealthSync,
+    private val fileLogWriter: FileLogWriter,
 ) : CoreBackgroundSync {
     private val logger = Logger.withTag("CommonAppDelegate")
     private val syncInProgress = MutableStateFlow(false)
@@ -244,6 +249,17 @@ class CommonAppDelegate(
         }
         if (moveRebbleSpeechModesToLocal(settings, coreConfigHolder)) {
             logger.i { "Moved a Rebble dictation mode to Local Only" }
+        }
+        // Gravel: earlier versions also logged the sign-in link and boot config.
+        GlobalScope.launch(Dispatchers.Default) {
+            val copiesGone = removeRebbleSignIn(settings) {
+                emptyLogCopies(fileLogWriter) { getTempFilePath(appContext, "bug-report-.zip", "bugreports").parent!! }
+            }
+            when (copiesGone) {
+                true -> logger.i { "Deleted stored Rebble sign-in data and the log copies" }
+                false -> logger.w { "Deleted stored Rebble sign-in data; a log copy could not be deleted" }
+                null -> {}
+            }
         }
         initLocalSttModels()
         bugReports.init()

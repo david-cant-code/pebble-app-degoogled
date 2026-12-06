@@ -4,6 +4,7 @@ import CommonRoutes
 import CoreRoute
 import androidx.navigation.NavUri
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.app.linkForLog
 import com.eygraber.uri.Uri
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -18,7 +19,7 @@ class CoreDeepLinkHandler {
     // unregistered typed route from an externally fireable VIEW intent would
     // crash the nav host.
     fun handle(uri: Uri): Boolean {
-        logger.d { "handle: uri = $uri" }
+        logger.d { "handle: uri = ${linkForLog(uri.toString())}" }
         return _navigateToDeepLink.tryEmit(NavUri(uri.toString()))
     }
 

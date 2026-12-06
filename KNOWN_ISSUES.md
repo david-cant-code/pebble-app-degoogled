@@ -86,15 +86,6 @@ limit, checks and the picker report that they are rate limited until GitHub's
 limit resets. This entry leaves the file if checks move to a source without a
 per-address limit.
 
-## A link from another app can start a firmware update check
-
-**Status: deferred; upstream behavior, to be changed on its own branch.**
-
-Upstream's Rebble sign-in link, which any app can open, runs a firmware update
-check when it is handled. Each check spends part of the shared GitHub limit
-(see "Update checks share GitHub's anonymous hourly limit"). The fix is for the
-link to start no check. This entry leaves the file when it no longer does.
-
 ## Classic PebbleKit broadcasts cannot be restricted to authorized callers
 
 **Status: accepted while the classic toggle is on; the surface is off by
