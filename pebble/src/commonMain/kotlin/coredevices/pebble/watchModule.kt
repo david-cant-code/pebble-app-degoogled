@@ -48,8 +48,6 @@ import coredevices.pebble.services.PebbleHttpClient
 import coredevices.pebble.services.PebbleWebServices
 import coredevices.pebble.services.RealAppstoreCache
 import coredevices.pebble.services.RealPebbleWebServices
-import coredevices.pebble.services.RebbleAsrService
-import coredevices.pebble.services.RebbleAsrTranscription
 import coredevices.pebble.services.STTRouter
 import coredevices.pebble.ui.AppStoreCollectionScreenViewModel
 import coredevices.pebble.ui.AppstoreSettingsScreenViewModel
@@ -265,7 +263,6 @@ val watchModule = module {
             }
         }
     }
-    singleOf(::RebbleAsrService)
     single {
         HybridTranscription(
             get(),
@@ -273,11 +270,11 @@ val watchModule = module {
             get(),
         )
     }
-    singleOf(::RebbleAsrTranscription)
     single {
         STTRouter(
             hybrid = get(),
-            rebble = get(),
+            // Gravel: Rebble dictation is unplugged (DESIGN_NOTES, Rebble services).
+            rebble = NullTranscriptionProvider(),
             whisperService = get(),
             coreConfigFlow = get(),
         )

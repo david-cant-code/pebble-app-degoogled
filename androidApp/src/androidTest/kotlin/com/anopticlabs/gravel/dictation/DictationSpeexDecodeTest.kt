@@ -4,9 +4,8 @@ import com.anopticlabs.gravel.watchapp.WATCH_SPEEX_FRAME_SAMPLES
 import com.anopticlabs.gravel.watchapp.WATCH_SPEEX_SAMPLE_RATE
 import com.anopticlabs.gravel.watchapp.decodeWatchSpeex
 import coredevices.pebble.services.HybridTranscription
-import coredevices.pebble.services.RebbleAsrTranscription
+import coredevices.pebble.services.NullTranscriptionProvider
 import coredevices.pebble.services.STTRouter
-import coredevices.pebble.ui.FakePebbleAccount
 import coredevices.speex.SpeexCodec
 import coredevices.speex.SpeexDecodeResult
 import coredevices.util.CoreConfig
@@ -22,7 +21,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.koin.mp.KoinPlatform
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -80,12 +78,9 @@ class DictationSpeexDecodeTest {
     @Test
     fun theRoutersLocalLegRefusesTheSessionBeforeDecoding() = runBlocking {
         val koin = KoinPlatform.getKoin()
-        // Signed out, so Rebble answers with an error before any request and RebbleFirst moves on to the local leg.
-        val account = FakePebbleAccount()
-        assertNull(account.loggedIn.value, "the fake account is signed in")
-        val rebble = RebbleAsrTranscription(koin.get(), koin.get(), account, koin.get(), koin.get())
+        // The Rebble leg answers Disabled, so RebbleFirst moves on to the local leg.
         val rebbleFirst = CoreConfigFlow(MutableStateFlow(CoreConfig(sttConfig = STTConfig(mode = CactusSTTMode.RebbleFirst))))
-        val router = STTRouter(hybrid = koin.get(), rebble = rebble, whisperService = koin.get(), coreConfigFlow = rebbleFirst)
+        val router = STTRouter(hybrid = koin.get(), rebble = NullTranscriptionProvider(), whisperService = koin.get(), coreConfigFlow = rebbleFirst)
         assertEquals(refused, router.transcribe(session(frameSize = 160), flowOf(rejected), isNotificationReply = false))
     }
 }

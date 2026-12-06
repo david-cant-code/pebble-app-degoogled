@@ -13,9 +13,9 @@ dependency injection seam rather than deleting upstream code. Upstream
 call sites stay intact, which keeps upstream commits cheap to
 cherry-pick: a pick brings in new call sites against the same
 interfaces, and Gravel's bindings decide what those calls actually do.
-Each seam below is additionally built so that
-accidentally re-enabling the removed functionality fails loudly at build
-time instead of quietly coming back.
+Each seam below, unless its section says otherwise, is additionally
+built so that accidentally re-enabling the removed functionality fails
+loudly at build time instead of quietly coming back.
 
 The same idea applies to the manifest. Upstream declares four adb-driven
 QA receivers (settings write, dev connection server, QEMU watch attach,
@@ -287,6 +287,25 @@ cherry-picks.
 Push either registers a device token with Google or does not exist, so
 `PushMessaging`, `PushService`, and their call sites were deleted outright
 rather than no-opped.
+
+## Rebble services
+
+Rebble dictation is unplugged at the dictation router's seam:
+`watchModule` hands `STTRouter` upstream's `NullTranscriptionProvider`
+as its Rebble leg and binds neither `RebbleAsrService` nor
+`RebbleAsrTranscription`, whose files stay in the tree. Putting them
+back still builds; tests catch it instead:
+`RebbleSpeechSentinelTest` reads the tracked source (no code outside
+their own files names the two classes, and the router's leg is the null
+provider), and the instrumented `RebbleSpeechGraphTest` checks the
+running app's graph. The three Rebble modes stay in `CactusSTTMode`,
+the speech-mode setting under upstream's name from before whisper
+replaced the Cactus engine (the comment at the top of `Cactus.kt` says
+why), and
+`moveRebbleSpeechModesToLocal` moves a selected Rebble mode to Local
+Only at each launch, before the model migration, and moves or drops a
+stashed one (its KDoc says which). The Rebble-mode branches
+named elsewhere in these notes stay in the code.
 
 ## Watchapp permissions (phone-side network and location)
 

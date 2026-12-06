@@ -6,8 +6,8 @@ import kotlinx.io.files.SystemFileSystem
 // This file outlives the Cactus engine it is named after, for two reasons:
 // promoteSingleRootDir is still called by the iOS model downloader, and
 // CactusSTTMode's entry names are persisted inside the serialized
-// CoreConfig JSON on every existing install, so renaming the enum (or its
-// entries) is a data migration, not a refactor.
+// CoreConfig JSON on every existing install, so renaming an entry is a
+// data migration, not a refactor. The type's own name is not stored.
 
 fun promoteSingleRootDir(dir: Path) {
     val root = SystemFileSystem.list(dir).singleOrNull() ?: return
@@ -42,8 +42,7 @@ enum class CactusSTTMode(val id: Int) {
 
     /**
      * Gravel: LocalOnly and LocalFirst, whose watch sessions raise the dictation hold when they open
-     * (`HybridTranscriptionService.earlyInit`); RebbleFallback also tries this phone first and is left
-     * out (`KNOWN_ISSUES.md`).
+     * (`HybridTranscriptionService.earlyInit`).
      */
     fun localComesFirst(): Boolean = this == LocalOnly || this == LocalFirst
 }

@@ -1081,16 +1081,6 @@ fallback, no hold on the speech engine is raised when the watch session
 opens unless the dictation is to stay on the phone, so a local fallback
 meets this whenever a transcription has just started.
 
-## Local (with Rebble Fallback) raises no dictation hold when a watch session opens
-
-**Status: open; raising the hold at the session's opening in that mode
-would close it.**
-
-Under Local (with Rebble Fallback) the phone transcribes a watch dictation
-first, but unlike Local Only and Local (with Server Fallback) the watch
-session's opening does not stop a Notebook transcription, so the dictation
-waits for that transcription to stop as described in the entry above.
-
 ## Notebook reminder times are read only from the phrasings the rules know
 
 **Status: open; covering more needs more phrasings in the rules.**

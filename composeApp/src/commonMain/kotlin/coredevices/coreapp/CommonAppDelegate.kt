@@ -2,6 +2,7 @@ package coredevices.coreapp
 
 import PlatformContext
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.app.moveRebbleSpeechModesToLocal
 import com.anopticlabs.gravel.models.ModelCatalog
 import coredevices.coreapp.util.notifyLocal
 import com.russhwolf.settings.Settings
@@ -240,6 +241,9 @@ class CommonAppDelegate(
             Firebase.auth.currentUser?.emailOrNull?.let {
                 analyticsBackend.setUser(email = it)
             }
+        }
+        if (moveRebbleSpeechModesToLocal(settings, coreConfigHolder)) {
+            logger.i { "Moved a Rebble dictation mode to Local Only" }
         }
         initLocalSttModels()
         bugReports.init()

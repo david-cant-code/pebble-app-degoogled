@@ -22,13 +22,14 @@ import kotlinx.coroutines.withContext
 
 /**
  * Mode-aware [TranscriptionProvider] dispatching between [HybridTranscription] (cloud/local via
- * whisper + WisprFlow) and [RebbleAsrTranscription] (Rebble's ASR). Owns fallback orchestration
+ * whisper + WisprFlow) and its Rebble leg [rebble]. Owns fallback orchestration
  * for `RebbleFirst`/`RebbleFallback` modes (which buffer Speex frames so they can be replayed
  * across both backends).
  */
 class STTRouter(
     private val hybrid: HybridTranscription,
-    private val rebble: RebbleAsrTranscription,
+    // Gravel: upstream's type here is RebbleAsrTranscription (DESIGN_NOTES, Rebble services).
+    private val rebble: TranscriptionProvider,
     private val whisperService: WhisperTranscriptionService,
     private val coreConfigFlow: CoreConfigFlow,
 ) : TranscriptionProvider {
@@ -44,9 +45,9 @@ class STTRouter(
     override suspend fun canServeSession(): Boolean {
         val mode = coreConfigFlow.value.sttConfig.mode
         return when (mode) {
-            CactusSTTMode.RebbleOnly -> rebble.isAvailable()
+            CactusSTTMode.RebbleOnly -> rebble.canServeSession()
             CactusSTTMode.RebbleFirst, CactusSTTMode.RebbleFallback ->
-                rebble.isAvailable() || hybrid.canServeSession()
+                rebble.canServeSession() || hybrid.canServeSession()
             else -> hybrid.canServeSession()
         }
     }
