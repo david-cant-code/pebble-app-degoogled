@@ -304,8 +304,10 @@ replaced the Cactus engine (the comment at the top of `Cactus.kt` says
 why), and
 `moveRebbleSpeechModesToLocal` moves a selected Rebble mode to Local
 Only at each launch, before the model migration, and moves or drops a
-stashed one (its KDoc says which). The Rebble-mode branches
-named elsewhere in these notes stay in the code.
+stashed one (its KDoc says which). The Rebble-mode branches named
+elsewhere in these notes stay in the code. Rebble's dictation server,
+which those modes used, sends the audio to Google Cloud Speech-to-Text
+(`pebble-dev/rebble-asr`, master, `asr/__init__.py`, `speech_client`).
 
 Rebble sign-in is unplugged at the account seam: `watchModule` binds
 `SignedOutPebbleAccount` and `NoBootConfig` where upstream binds
