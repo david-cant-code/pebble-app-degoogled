@@ -6,6 +6,8 @@ import PlatformContext
 import com.anopticlabs.gravel.models.InferenceExclusion
 import com.anopticlabs.gravel.locker.PbwDownloadGate
 import com.anopticlabs.gravel.rebble.REBBLE_DOWNLOAD_NOTIFICATION_ID
+import com.anopticlabs.gravel.rebble.REBBLE_ACCOUNT_NOTIFICATION_ID
+import com.anopticlabs.gravel.rebble.RebbleAccountNotice
 import com.anopticlabs.gravel.rebble.RebbleDownloadNotice
 import com.anopticlabs.gravel.rebble.RebbleStoreDownloadGate
 import com.anopticlabs.gravel.rebble.ResetBuiltInRebbleStore
@@ -96,6 +98,14 @@ val utilModule = module {
         )
     }
     single<PbwDownloadGate> { RebbleStoreDownloadGate(get(), get()) }
+    single {
+        val context: PlatformContext = get()
+        RebbleAccountNotice(
+            get(),
+            notify = { title, text -> notifyLocal(context, REBBLE_ACCOUNT_NOTIFICATION_ID, title, text) },
+            cancelNotification = { cancelNotifyLocal(context, REBBLE_ACCOUNT_NOTIFICATION_ID) },
+        )
+    }
     single { get<CoreDatabase>().analyticsDao() }
     single { get<CoreDatabase>().appstoreSourceDao() }
     single { get<CoreDatabase>().appstoreCollectionDao() }

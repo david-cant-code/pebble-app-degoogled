@@ -83,6 +83,37 @@ class RebbleSpeechModesTest {
     }
 
     @Test
+    fun beforeMovingSeesNothingMovedYetAndWhetherTheSelectedModeIsRebbles() {
+        val cases = rebbleModes.map { it to null } + rebbleModes.map { CactusSTTMode.RemoteOnly to it } +
+            listOf(CactusSTTMode.RebbleOnly to CactusSTTMode.RebbleOnly)
+        for ((selected, stashed) in cases) {
+            val settings = MapSettings()
+            stashed?.let { settings.putInt(STT_MODE_BEFORE_UPDATE_KEY, it.id) }
+            val holder = holder(settings, speech(selected))
+            val calls = mutableListOf<Boolean>()
+
+            moveRebbleSpeechModesToLocal(settings, holder) { selectedWasRebble ->
+                assertEquals(selected, holder.config.value.sttConfig.mode, "selected $selected, stash $stashed")
+                assertEquals(stashed?.id, settings.getIntOrNull(STT_MODE_BEFORE_UPDATE_KEY), "selected $selected, stash $stashed")
+                calls += selectedWasRebble
+            }
+
+            assertEquals(listOf(selected in rebbleModes), calls, "selected $selected, stash $stashed")
+        }
+    }
+
+    @Test
+    fun beforeMovingIsNotCalledWhenNothingMoves() {
+        for (mode in CactusSTTMode.entries - rebbleModes.toSet()) {
+            val settings = MapSettings()
+            settings.putInt(STT_MODE_BEFORE_UPDATE_KEY, mode.id)
+            val holder = holder(settings, speech(mode))
+
+            moveRebbleSpeechModesToLocal(settings, holder) { error("called for $mode") }
+        }
+    }
+
+    @Test
     fun anyOtherStashedModeIsLeftAlone() {
         for (mode in CactusSTTMode.entries - rebbleModes.toSet()) {
             val settings = MapSettings()

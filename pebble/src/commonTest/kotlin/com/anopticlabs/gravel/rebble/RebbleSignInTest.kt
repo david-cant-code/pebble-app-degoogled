@@ -71,9 +71,22 @@ class RebbleSignInTest {
     fun withNothingStoredNothingRuns() = runTest {
         val settings = MapSettings().apply { putString(UNRELATED, "kept") }
         var emptied = false
-        assertNull(removeRebbleSignIn(settings) { emptied = true; true })
+        assertNull(removeRebbleSignIn(settings, beforeDeleting = { error("called") }) { emptied = true; true })
         assertFalse(emptied)
         assertEquals(setOf(UNRELATED), settings.keys)
+    }
+
+    @Test
+    fun beforeDeletingRunsOnceBeforeTheLogCopiesAndTheData() = runTest {
+        for (key in SIGN_IN_KEYS) {
+            val settings = MapSettings().apply { putString(key, "stored") }
+            val steps = mutableListOf<String>()
+            removeRebbleSignIn(settings, beforeDeleting = { steps += "before, stored ${settings.hasKey(key)}" }) {
+                steps += "empty"
+                true
+            }
+            assertEquals(listOf("before, stored true", "empty"), steps, key)
+        }
     }
 
     @Test

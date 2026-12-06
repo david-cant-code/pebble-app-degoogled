@@ -5,6 +5,8 @@ import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.app.moveRebbleSpeechModesToLocal
 import com.anopticlabs.gravel.models.ModelCatalog
 import com.anopticlabs.gravel.app.emptyLogCopies
+import com.anopticlabs.gravel.rebble.RebbleAccountNotice
+import com.anopticlabs.gravel.rebble.localSpeechNow
 import com.anopticlabs.gravel.rebble.removeRebbleSignIn
 import coredevices.coreapp.util.notifyLocal
 import io.rebble.libpebblecommon.util.getTempFilePath
@@ -183,6 +185,8 @@ class CommonAppDelegate(
     private val libPebble: LibPebble,
     private val platformHealthSync: PlatformHealthSync,
     private val fileLogWriter: FileLogWriter,
+    private val rebbleAccountNotice: RebbleAccountNotice,
+    private val cactusModelPathProvider: CactusModelPathProvider,
 ) : CoreBackgroundSync {
     private val logger = Logger.withTag("CommonAppDelegate")
     private val syncInProgress = MutableStateFlow(false)
@@ -247,12 +251,13 @@ class CommonAppDelegate(
                 analyticsBackend.setUser(email = it)
             }
         }
-        if (moveRebbleSpeechModesToLocal(settings, coreConfigHolder)) {
+        // Ordering: the notice is owed before anything it reports is moved or deleted.
+        if (moveRebbleSpeechModesToLocal(settings, coreConfigHolder) { rebbleAccountNotice.owe(speech = it) }) {
             logger.i { "Moved a Rebble dictation mode to Local Only" }
         }
         // Gravel: earlier versions also logged the sign-in link and boot config.
-        GlobalScope.launch(Dispatchers.Default) {
-            val copiesGone = removeRebbleSignIn(settings) {
+        val signInRemoval = GlobalScope.launch(Dispatchers.Default) {
+            val copiesGone = removeRebbleSignIn(settings, beforeDeleting = { rebbleAccountNotice.owe(signIn = true) }) {
                 emptyLogCopies(fileLogWriter) { getTempFilePath(appContext, "bug-report-.zip", "bugreports").parent!! }
             }
             when (copiesGone) {
@@ -262,6 +267,14 @@ class CommonAppDelegate(
             }
         }
         initLocalSttModels()
+        // After the model migration and the sign-in removal, so the notice describes what they left.
+        GlobalScope.launch(Dispatchers.Default) {
+            signInRemoval.join()
+            if (rebbleAccountNotice.owed.value != null) {
+                val mode = coreConfigHolder.config.value.sttConfig.mode
+                rebbleAccountNotice.announce(localSpeechNow(coreConfigHolder, cactusModelPathProvider), mode)
+            }
+        }
         bugReports.init()
         GlobalScope.launch(Dispatchers.Default) {
             weatherFetcher.init()

@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.window.DialogProperties
+import com.anopticlabs.gravel.rebble.RebbleAccountNotice
 import coredevices.ui.M3Dialog
 import coredevices.util.CoreConfigHolder
 import coredevices.util.transcription.DictationSpeedTracker
@@ -27,8 +28,12 @@ import org.koin.compose.koinInject
 fun SttSpeedNudgePrompt() {
     val tracker: DictationSpeedTracker = koinInject()
     val configHolder: CoreConfigHolder = koinInject()
+    val rebbleAccountNotice: RebbleAccountNotice = koinInject()
+    val rebbleAccountOwed by rebbleAccountNotice.owed.collectAsState()
     val nudge by tracker.nudge.collectAsState()
     val current = nudge ?: return
+    // Gravel: waits for the Rebble account notice.
+    if (rebbleAccountOwed != null) return
     val copy = remember(current) { speedNudgeCopy(current) }
     // Keyed on the offer, not the nudge value: the tracker holds the nudge
     // during a switch, and a re-scored copy for the same pair must not

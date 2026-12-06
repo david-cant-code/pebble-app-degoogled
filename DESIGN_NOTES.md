@@ -402,6 +402,28 @@ included), and that loader's own network fetcher, and
 `RebbleStoreTurnOnScreenTest` the tick on Configure Appstore Sources
 and its popup.
 
+An update that finds Rebble sign-in data or a Rebble dictation mode owes
+`RebbleAccountNotice`: the two launch steps above call it before they
+move or delete anything, and it keeps its own record in the app's
+settings, so once it is closed, data found again does not owe it again.
+After the model migration and the sign-in removal have run, `announce`
+asks for its notification on the App notices channel unless its record
+says it already asked, and lets its popup show at the app root, after
+the notices the refused-download popup waits for, until OK is tapped or
+the model it offers finishes downloading while the popup is up. The
+refused-download popup and the two speech-model prompts ("Voice
+recognition upgraded" and the offer of a faster model) wait while it is
+owed. Its dictation paragraph shows only while Local Only is selected;
+where that came from a Rebble mode and the selected model is not
+installed on a phone that can run one, the popup offers the recommended
+model and selects it once the download is scheduled.
+`RebbleAccountNoticeTest` runs the text, the record, when the popup is
+due and when it offers a download on the host;
+`RebbleAccountNoticeSentinelTest` reads the wiring, the model selection
+included; and on a phone `RebbleAccountNoticeGraphTest` runs the
+notification, the popup, and, where the phone can run whisper, its
+Download offer and Back.
+
 ## Watchapp permissions (phone-side network and location)
 
 Third-party watchapps and watchfaces ship companion JavaScript (PebbleKit

@@ -53,7 +53,7 @@ class RebbleSpeechSentinelTest {
         val delegate = codeLines("composeApp/src/commonMain/kotlin/coredevices/coreapp/CommonAppDelegate.kt").joinToString("\n") { it.value }
         val init = delegate.substringAfter("    fun init() {", "").substringBefore("\n    }\n")
         // Eight spaces: a statement of init() itself, not of a block it launches.
-        val move = init.indexOf("\n        if (moveRebbleSpeechModesToLocal(settings, coreConfigHolder)) {")
+        val move = init.indexOf("\n        if (moveRebbleSpeechModesToLocal(settings, coreConfigHolder) { rebbleAccountNotice.owe(speech = it) }) {")
         val sweep = init.indexOf("\n        initLocalSttModels()")
         assertTrue(move >= 0, "init() no longer moves stored Rebble modes")
         assertTrue(sweep > move, "init() runs the model migration before moving stored Rebble modes")

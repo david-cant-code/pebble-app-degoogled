@@ -99,7 +99,7 @@ class ModelDownloadFlow(
         }
     }
 
-    /** Stops the running download; nothing is selected afterwards. */
+    /** Stops the running download; [onInstalled] does not run for it. */
     fun cancel() {
         if (!downloading) return
         settling?.cancel()

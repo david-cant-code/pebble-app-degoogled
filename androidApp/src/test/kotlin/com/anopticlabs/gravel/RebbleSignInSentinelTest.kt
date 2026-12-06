@@ -84,7 +84,7 @@ class RebbleSignInSentinelTest {
     @Test
     fun launchRemovesSignInDataWithTheLogCopies() {
         val init = code(DELEGATE).substringAfter("    fun init() {", "").substringBefore("\n    }\n")
-        val call = Regex("""removeRebbleSignIn\(settings\) \{\s*emptyLogCopies\(fileLogWriter\) \{ getTempFilePath\(appContext, "bug-report-\.zip", "bugreports"\)\.parent!! }\s*}""")
+        val call = Regex("""removeRebbleSignIn\(settings, beforeDeleting = \{ rebbleAccountNotice\.owe\(signIn = true\) }\) \{\s*emptyLogCopies\(fileLogWriter\) \{ getTempFilePath\(appContext, "bug-report-\.zip", "bugreports"\)\.parent!! }\s*}""")
         assertTrue(call.containsMatchIn(init), "init() no longer removes stored sign-in data with the log copies")
     }
 

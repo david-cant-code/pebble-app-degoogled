@@ -37,11 +37,17 @@ private val signInKeys = listOf(
 )
 
 /**
- * When [settings] holds Rebble sign-in data an earlier version stored, runs [emptyLogCopies] and then deletes that data,
- * whether or not [emptyLogCopies] succeeded. Returns null when there was none, else what [emptyLogCopies] returned.
+ * When [settings] holds Rebble sign-in data an earlier version stored, calls [beforeDeleting], runs [emptyLogCopies] and
+ * then deletes that data, whether or not [emptyLogCopies] succeeded. Returns null when there was none, else what
+ * [emptyLogCopies] returned.
  */
-suspend fun removeRebbleSignIn(settings: Settings, emptyLogCopies: suspend () -> Boolean): Boolean? {
+suspend fun removeRebbleSignIn(
+    settings: Settings,
+    beforeDeleting: () -> Unit = {},
+    emptyLogCopies: suspend () -> Boolean,
+): Boolean? {
     if (signInKeys.none { settings.hasKey(it) }) return null
+    beforeDeleting()
     try {
         return emptyLogCopies()
     } finally {

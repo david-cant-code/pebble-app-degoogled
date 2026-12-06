@@ -10,6 +10,7 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.app.WeatherOfferDialog
+import com.anopticlabs.gravel.rebble.RebbleAccountNoticeDialog
 import com.anopticlabs.gravel.rebble.RebbleDownloadNoticeDialog
 import com.russhwolf.settings.Settings
 import coredevices.coreapp.ui.navigation.AppNavHost
@@ -51,6 +52,7 @@ fun App() {
             WhatsNewDialog()
             // Gravel: shows once What's New is closed (weatherOfferDue).
             WeatherOfferDialog()
+            RebbleAccountNoticeDialog()
             RebbleDownloadNoticeDialog()
         }
     }

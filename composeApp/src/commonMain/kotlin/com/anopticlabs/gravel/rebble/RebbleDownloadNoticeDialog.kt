@@ -22,10 +22,13 @@ fun RebbleDownloadNoticeDialog() {
     val settings: Settings = koinInject()
     val configHolder: CoreConfigHolder = koinInject()
     val notice: RebbleDownloadNotice = koinInject()
+    val accountNotice: RebbleAccountNotice = koinInject()
     val config by configHolder.config.collectAsState()
     val app by notice.owedApp.collectAsState()
+    val accountOwed by accountNotice.owed.collectAsState()
     val scope = rememberCoroutineScope()
     val shown = app ?: return
+    if (accountOwed != null) return
     if (!rebbleDownloadNoticeDue(settings.getBoolean(SHOWN_ONBOARDING, false), config)) return
     RebbleDownloadNoticeContent(shown.title) { scope.launch { notice.dismiss(shown.id) } }
 }
