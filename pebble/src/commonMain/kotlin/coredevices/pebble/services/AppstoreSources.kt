@@ -4,9 +4,7 @@ import co.touchlab.kermit.Logger
 import coredevices.database.AppstoreSource
 import coredevices.database.AppstoreSourceDao
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val logger = Logger.withTag("AppstoreSources")
@@ -27,6 +25,8 @@ val INITIAL_APPSTORE_SOURCES = listOf(
         algoliaAppId = "7683OW76EQ",
         algoliaApiKey = "252f4938082b8693a8a9fc0157d1d24f",
         algoliaIndexName = "rebble-appstore-production",
+        // Gravel: off on fresh installs; turning it on asks first (com.anopticlabs.gravel.rebble).
+        enabled = false,
     )
 )
 
@@ -35,7 +35,6 @@ fun AppstoreSource.isPebbleFeed(): Boolean = url == PEBBLE_FEED_URL
 
 class AppstoreSourceInitializer(
     private val appstoreSourceDao: AppstoreSourceDao,
-    private val pebbleAccount: PebbleAccountProvider,
     private val appstoreCache: AppstoreCache
 ) {
     suspend fun initAppstoreSourcesDB() {
@@ -60,17 +59,6 @@ class AppstoreSourceInitializer(
         } else {
             logger.d { "Appstore sources database already initialized" }
         }
-
-        GlobalScope.launch {
-            val rebbleSource = appstoreSourceDao.getAllSources().first()
-                .firstOrNull { it.isRebbleFeed() }
-            if (rebbleSource == null) {
-                return@launch
-            }
-            pebbleAccount.get().loggedIn.collect {
-                val loggedIn = it != null
-                appstoreSourceDao.setSourceEnabled(rebbleSource.id, loggedIn)
-            }
-        }
+        // Gravel: upstream's collector that tied the Rebble source to sign-in is gone.
     }
 }

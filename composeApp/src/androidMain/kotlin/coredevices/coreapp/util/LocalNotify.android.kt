@@ -39,6 +39,8 @@ actual fun notifyLocal(platformContext: PlatformContext, id: Int, title: String,
         .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(title)
         .setContentText(message)
+        // Gravel: the expanded notification carries the whole message.
+        .setStyle(NotificationCompat.BigTextStyle().bigText(message))
         .setPriority(NotificationCompat.PRIORITY_DEFAULT)
         .setContentIntent(contentIntent)
         .setAutoCancel(true)
@@ -46,7 +48,6 @@ actual fun notifyLocal(platformContext: PlatformContext, id: Int, title: String,
     try {
         manager.notify(id, notification)
     } catch (e: SecurityException) {
-        // POST_NOTIFICATIONS can be denied; the nudge is best-effort.
         Logger.withTag("LocalNotify").w(e) { "Notification blocked" }
     }
 }

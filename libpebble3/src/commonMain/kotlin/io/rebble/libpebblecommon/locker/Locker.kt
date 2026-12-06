@@ -1,6 +1,10 @@
 package io.rebble.libpebblecommon.locker
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.locker.PbwDownloadGate
+import com.anopticlabs.gravel.locker.PbwDownloadRefused
+import com.anopticlabs.gravel.locker.PbwRequestApp
+import com.anopticlabs.gravel.locker.askGateOnEveryHop
 import com.anopticlabs.gravel.watchapp.isRegularFile
 import com.anopticlabs.gravel.watchapp.sha256Hex
 import com.russhwolf.settings.Settings
@@ -553,18 +557,30 @@ class StaticLockerPBWCache(
     context: AppContext,
     private val httpClient: HttpClient,
     private val errorTracker: ErrorTracker,
+    private val downloadGate: PbwDownloadGate,
 ) : LockerPBWCache(context) {
     private val logger = Logger.withTag("StaticLockerPBWCache")
+    // Gravel: asks the gate again for each redirect.
+    private val pbwClient by lazy { httpClient.config { install(askGateOnEveryHop(downloadGate)) } }
 
     override suspend fun handleCacheMiss(appId: Uuid, version: String, locker: Locker): Path? {
         logger.d { "handleCacheMiss: $appId" }
         val pbwPath = pathForApp(appId, version)
-        val pbwUrl = locker.getApp(appId)?.appstoreData?.pbwLink ?: return null
+        val app = locker.getApp(appId)
+        val pbwUrl = app?.appstoreData?.pbwLink ?: return null
+        // Gravel: the embedding app may refuse the download.
+        if (!downloadGate.mayDownload(pbwUrl, appId, app.title)) {
+            logger.i { "pbw download refused" }
+            return null
+        }
         return try {
             withTimeout(20.seconds) {
                 logger.d { "get: $pbwUrl" }
                 val response = try {
-                    httpClient.get(pbwUrl)
+                    pbwClient.get(pbwUrl) { attributes.put(PbwRequestApp, appId to app.title) }
+                } catch (_: PbwDownloadRefused) {
+                    logger.i { "pbw download refused at a redirect" }
+                    return@withTimeout null
                 } catch (e: IOException) {
                     logger.w(e) { "Error fetching pbw: ${e.message}" }
                     errorTracker.reportError(UserFacingError.FailedToDownloadPbw("Error fetching pbw: ${e.message}"))

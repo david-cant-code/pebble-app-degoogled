@@ -158,6 +158,8 @@ kotlin {
             implementation(libs.kotlin.test)
             implementation(libs.kotlin.test.junit)
             implementation(libs.coroutines.test)
+            // Gravel: MockEngine for PbwDownloadGateTest; :pebble and :composeApp tests use the same artifact.
+            implementation(libs.ktor.client.mock)
         }
     }
 }

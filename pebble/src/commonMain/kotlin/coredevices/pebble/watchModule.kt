@@ -1,10 +1,11 @@
 package coredevices.pebble
 
 import co.touchlab.kermit.Logger
-import com.algolia.client.api.SearchClient
 import com.anopticlabs.gravel.firmware.PebbleOsChangelogListSource
 import com.anopticlabs.gravel.pkjs.UnreportedNetworkDenyEnforcement
 import com.anopticlabs.gravel.places.BuiltInPlaces
+import com.anopticlabs.gravel.rebble.RebbleStoreAcknowledgement
+import com.anopticlabs.gravel.rebble.RebbleStoreSwitch
 import com.anopticlabs.gravel.rebble.NoBootConfig
 import com.anopticlabs.gravel.rebble.SignedOutPebbleAccount
 import com.anopticlabs.gravel.ui.AppSetupSpeech
@@ -129,6 +130,8 @@ val watchModule = module {
             networkDenyEnforcement = getOrNull() ?: UnreportedNetworkDenyEnforcement,
             // Gravel: the Notebook watch app, where the platform's app module binds it.
             watchAppCaptures = getOrNull(),
+            // Gravel: bound in utilModule.
+            pbwDownloadGate = get(),
         )
     } binds arrayOf(LibPebble3::class, NotificationApps::class, SystemGeolocation::class)
 
@@ -167,7 +170,7 @@ val watchModule = module {
         )
     ) }
     factory { p ->
-        AppstoreService(get(), get(), p.get(), get(), get(), get(), get(), get(), get())
+        AppstoreService(get(), get(), p.get(), get(), get(), get(), get(), get(), get(), get())
     }
     single {
         object : LibPebbleLockerProxy {
@@ -307,8 +310,9 @@ val watchModule = module {
     factory<SetupSpeech> { AppSetupSpeech(get(), get()) }
     viewModelOf(::NotebookSetupViewModel)
     viewModelOf(::HealthViewModel)
-
-    single { SearchClient(appId = "7683OW76EQ", apiKey = "252f4938082b8693a8a9fc0157d1d24f") }
+    singleOf(::RebbleStoreAcknowledgement)
+    singleOf(::RebbleStoreSwitch)
+    // Gravel: upstream binds a SearchClient for Rebble's store index here.
 }
 
 expect val platformWatchModule: Module

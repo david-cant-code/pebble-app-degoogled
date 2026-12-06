@@ -1845,9 +1845,9 @@ popup: four of its twelve presets, "Red", "Orange", "Magenta" and
 "Pink", come out at about 4.0:1, 2.5:1, 3.1:1 and 2.6:1, and a custom
 color can drop to about 1.8:1. The category buttons
 on the Apps tab draw black text on the color the store sends: the Pebble
-App Store's measure 6.3:1 to 12.7:1; the Rebble App Store's, shown when
-signed in to Rebble, were not measured, and any store can send a darker
-or see-through color. Closing this means picking whichever of black or
+App Store's measure 6.3:1 to 12.7:1; the Rebble App Store's, shown while
+it is turned on, were not measured, and any store can send a darker or
+see-through color. Closing this means picking whichever of black or
 white contrasts more with the color.
 
 ## Some unreadable category data from an app store can crash the app
@@ -1857,6 +1857,6 @@ white contrasts more with the color.
 Some kinds of category data from an app store that the app cannot read
 crash the app when the Apps tab lists that store's watchapps, and again
 each time it does. This applies to the built-in Pebble App Store, to the
-Rebble App Store while signed in to Rebble, and to any app store source
-you add and keep on. Turning that store off under Configure Appstore
-Sources in Settings stops it.
+Rebble App Store while it is turned on, and to any app store source you
+add and keep on. Turning that store off under Configure Appstore Sources
+in Settings stops it.

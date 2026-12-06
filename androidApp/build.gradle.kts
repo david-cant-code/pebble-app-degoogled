@@ -205,6 +205,10 @@ dependencies {
     androidTestImplementation(project(":socketfilter"))
     androidTestImplementation(project(":whisper"))
     androidTestImplementation(project(":notebook"))
+    // The SQLite driver :util opens CoreDatabase with, for RebbleStoreResetTest's own database.
+    androidTestImplementation(libs.sqlite.bundled)
+    // The app's image loader, for RebbleStoreGraphTest.
+    androidTestImplementation(libs.coil)
     androidTestImplementation(libs.markdown.renderer)
     androidTestImplementation(libs.jetbrains.markdown)
     androidTestImplementation(libs.compose.ui)
