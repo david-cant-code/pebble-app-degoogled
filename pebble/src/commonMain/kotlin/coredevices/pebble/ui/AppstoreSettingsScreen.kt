@@ -38,14 +38,17 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.anopticlabs.gravel.rebble.RebbleStoreAcknowledgement
+import com.anopticlabs.gravel.rebble.RebbleStoreTurnOnDialog
+import com.anopticlabs.gravel.rebble.asksBeforeTurningOn
+import com.anopticlabs.gravel.rebble.isBuiltInRebbleStore
+import com.anopticlabs.gravel.rebble.turnOnAfterAcknowledgement
 import coredevices.database.AppstoreCollection
 import coredevices.database.AppstoreCollectionDao
 import coredevices.database.AppstoreSource
 import coredevices.database.AppstoreSourceDao
-import coredevices.pebble.account.PebbleAccount
 import coredevices.pebble.services.PebbleWebServices
 import coredevices.pebble.services.isPebbleFeed
-import coredevices.pebble.services.isRebbleFeed
 import coredevices.ui.M3Dialog
 import io.ktor.http.URLProtocol
 import io.ktor.http.parseUrl
@@ -68,12 +71,13 @@ class AppstoreSettingsScreenViewModel(
     val sources = sourceDao.getAllSources()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
+    // Gravel: only stores that are on; a store that is off is not contacted.
     fun updateCollections() {
         viewModelScope.launch {
-            pebbleWebServices.fetchAppStoreHome(AppType.Watchapp, null, enabledOnly = false, useCache = false)
+            pebbleWebServices.fetchAppStoreHome(AppType.Watchapp, null, enabledOnly = true, useCache = false)
         }
         viewModelScope.launch {
-            pebbleWebServices.fetchAppStoreHome(AppType.Watchface, null, enabledOnly = false, useCache = false)
+            pebbleWebServices.fetchAppStoreHome(AppType.Watchface, null, enabledOnly = true, useCache = false)
         }
     }
 
@@ -122,10 +126,10 @@ fun AppstoreSettingsScreen(
     val viewModel = koinViewModel<AppstoreSettingsScreenViewModel> { parametersOf(uriHandler) }
     val sources by viewModel.sources.collectAsState()
     val collections by viewModel.collections.collectAsState()
-    val pebbleAccount: PebbleAccount = koinInject()
     val sourceDao: AppstoreSourceDao = koinInject()
+    val rebbleStoreAcknowledgement: RebbleStoreAcknowledgement = koinInject()
     val scope = rememberCoroutineScope()
-    val pebbleLoggedIn = pebbleAccount.loggedIn
+    var askToTurnOn by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(Unit) {
         topBarParams.searchAvailable(null)
         topBarParams.actions {
@@ -146,14 +150,11 @@ fun AppstoreSettingsScreen(
         onSourceRemoved = viewModel::removeSource,
         onSourceAdded = viewModel::addSource,
         onSourceEnableChange = { sourceId, isEnabled ->
-            scope.launch {
-                if (sources.firstOrNull {
-                        parseUrl(it.url)?.host?.endsWith("rebble.io") ?: false
-                    }?.id == sourceId && isEnabled && pebbleLoggedIn.value == null) {
-                        if (!uriHandler.open(REBBLE_LOGIN_URI)) {
-                            topBarParams.showSnackbar("Couldn't open login page")
-                        }
-                } else {
+            // Gravel: no Rebble sign-in; the built-in Rebble App Store asks before it turns on.
+            if (sources.asksBeforeTurningOn(sourceId, isEnabled)) {
+                askToTurnOn = sourceId
+            } else {
+                scope.launch {
                     sourceDao.setSourceEnabled(sourceId, isEnabled)
                     if (isEnabled) {
                         viewModel.updateCollections()
@@ -165,6 +166,18 @@ fun AppstoreSettingsScreen(
         addSourceName = addSourceName,
         addSourceUrl = addSourceUrl,
     )
+    askToTurnOn?.let { sourceId ->
+        RebbleStoreTurnOnDialog(
+            onTurnOn = {
+                askToTurnOn = null
+                scope.launch {
+                    turnOnAfterAcknowledgement(rebbleStoreAcknowledgement, sourceDao, sourceId)
+                    viewModel.updateCollections()
+                }
+            },
+            onCancel = { askToTurnOn = null },
+        )
+    }
 }
 
 @Composable
@@ -241,7 +254,7 @@ fun AppstoreSourceItem(
             },
             trailingContent = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!source.isPebbleFeed() && !source.isRebbleFeed()) {
+                    if (source.canBeDeleted()) {
                         IconButton(
                             onClick = {
                                 onRemove(source.id)
@@ -310,6 +323,9 @@ fun AppstoreSourceItem(
 }
 
 private fun String.normalizeSourceUrl() = trim().trimEnd('/')
+
+// Gravel: a Rebble store added in Settings can be deleted; the built-in one turns off instead.
+internal fun AppstoreSource.canBeDeleted(): Boolean = !isPebbleFeed() && !isBuiltInRebbleStore()
 
 @Composable
 fun CreateAppstoreSourceDialog(

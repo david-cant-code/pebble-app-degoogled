@@ -53,8 +53,9 @@ expect object CoreDatabaseConstructor : RoomDatabaseConstructor<CoreDatabase> {
     override fun initialize(): CoreDatabase
 }
 
-fun getCoreRoomDatabase(ctx: PlatformContext): CoreDatabase {
+fun getCoreRoomDatabase(ctx: PlatformContext, callbacks: List<RoomDatabase.Callback>): CoreDatabase {
     return getCoreDatabaseBuilder(ctx)
+        .apply { callbacks.forEach(::addCallback) }
         //.addMigrations()
         .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
         // V7 required a full re-create.

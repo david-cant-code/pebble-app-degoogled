@@ -265,15 +265,13 @@ internal fun topLevelSections(itemSections: Set<Section>): List<Section> =
     }
 
 /**
- * Gravel: the Manage Offline Models note under Local Only and Local (with Rebble Fallback), naming a mode with a
- * fallback that the dropdown offers now, or how to get one (the server modes appear once a self-hosted server is set).
+ * Gravel: the Manage Offline Models note under Local Only, naming a mode with a fallback that the dropdown offers
+ * now, or how to get one (the server modes appear once a self-hosted server is set).
  */
-internal fun offlineAccuracyNote(mode: CactusSTTMode, serverConfigured: Boolean, rebbleAvailable: Boolean): String? {
-    if (mode != CactusSTTMode.LocalOnly && mode != CactusSTTMode.RebbleFallback) return null
+internal fun offlineAccuracyNote(mode: CactusSTTMode, serverConfigured: Boolean): String? {
+    if (mode != CactusSTTMode.LocalOnly) return null
     val lead = "Offline speech recognition can be less accurate."
     return when {
-        rebbleAvailable && (mode == CactusSTTMode.RebbleFallback || !serverConfigured) ->
-            "$lead Rebble (with Local Fallback) tries Rebble first and falls back to this phone."
         serverConfigured -> "$lead Server (with Local Fallback) tries your server first and falls back to this phone."
         else -> "$lead Setting up a Self-hosted Server adds Server (with Local Fallback), which tries the server first and falls back to this phone."
     }
@@ -842,6 +840,8 @@ fun rememberSettingsItemsState(navBarNav: NavBarNav?, snackbarDisplay: SnackbarD
                 ) },
                 navBarNav?.let { nav -> basicSettingsActionItem(
                     title = "Configure Appstore Sources",
+                    // Gravel: the Rebble App Store is turned on here.
+                    keywords = "rebble",
                     topLevelType = TopLevelType.Phone,
                     section = Section.Apps,
                     action = { nav.navigateTo(PebbleNavBarRoutes.AppstoreSettingsRoute()) },
@@ -1957,7 +1957,7 @@ fun rememberSettingsItemsState(navBarNav: NavBarNav?, snackbarDisplay: SnackbarD
                 basicSettingsDropdownItem(
                     id = OfflineSpeechRecognition,
                     title = "Offline Speech Recognition",
-                    keywords = "whisper stt speech recognition offline rebble",
+                    keywords = "whisper stt speech recognition offline",
                     topLevelType = TopLevelType.Phone,
                     section = Section.Speech,
                     items = CactusSTTMode.entries.filter { mode ->
@@ -2051,7 +2051,7 @@ fun rememberSettingsItemsState(navBarNav: NavBarNav?, snackbarDisplay: SnackbarD
                 *forkDictationDebugItems(coreConfig, coreConfigHolder).toTypedArray(),
                 navBarNav?.let { nav -> basicSettingsActionItem(
                     title = "Manage Offline Models",
-                    description = offlineAccuracyNote(coreConfig.sttConfig.mode, serverConfigured, rebbleVoiceAvailable),
+                    description = offlineAccuracyNote(coreConfig.sttConfig.mode, serverConfigured),
                     keywords = "whisper stt speech recognition offline",
                     topLevelType = TopLevelType.Phone,
                     section = Section.Speech,

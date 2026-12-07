@@ -231,6 +231,8 @@ kotlin {
             implementation(libs.kotlinx.io.core)
             implementation(libs.coil)
             implementation(libs.coil.svg)
+            // Gravel: the image loader's network fetcher with its own client (MainApplication.newImageLoader).
+            implementation(libs.coil.ktor)
 
             // Fork: inert dev.gitlive.firebase.* stand-ins replacing the real
             // gitlive firebase-auth/firebase-firestore artifacts.

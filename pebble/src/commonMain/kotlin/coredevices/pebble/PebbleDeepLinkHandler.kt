@@ -380,9 +380,12 @@ class RealPebbleDeepLinkHandler(
 
         /**
          * Gravel: `pebble://` hosts it refuses. It never issues the ring's companion request (upstream sends it from a
-         * notification Gravel does not have), so any page or app could otherwise raise that prompt.
+         * notification Gravel does not have), so any page or app could otherwise raise that prompt. Gravel has no
+         * Rebble sign-in, and handling that sign-in's return link would still start a locker sync and a firmware
+         * update check.
          */
-        internal fun refusedByGravel(host: String?): Boolean = host == REGISTER_INDEX_COMPANION_HOST
+        internal fun refusedByGravel(host: String?): Boolean =
+            host == REGISTER_INDEX_COMPANION_HOST || host == CUSTOM_BOOT_CONFIG_URL
         val NOTIFICATION_INTENT_URI_SHOW_WATCHES = Uri.parse("pebble://${SHOW_WATCHES_HOST}")
         val NOTIFICATION_INTENT_URI_REGISTER_INDEX_COMPANION = Uri.parse("pebble://${REGISTER_INDEX_COMPANION_HOST}")
 //        val NOTIFICATION_INTENT_URI_UPDATE_NOW = Uri.parse("pebble://${UPDATE_WATCH_NOW_HOST}")

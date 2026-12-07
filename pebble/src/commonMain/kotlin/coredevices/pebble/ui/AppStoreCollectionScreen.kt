@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.paging.LoadState
+import androidx.paging.LoadStates
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingData
@@ -39,6 +40,7 @@ import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.metadata.WatchType
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
@@ -51,21 +53,28 @@ class AppStoreCollectionScreenViewModel(
     val libPebble: LibPebble,
     val platform: Platform,
     val appstoreSourceDao: AppstoreSourceDao,
-    appstoreSourceId: Int,
+    private val appstoreSourceId: Int,
     val path: String,
     val appType: AppType?,
 ): ViewModel(), KoinComponent {
     val logger = Logger.withTag("AppStoreCollectionScreenVM")
     var loadedApps by mutableStateOf<Flow<PagingData<CommonApp>>?>(null)
     private var loadedAppsWatchType: WatchType? = null
+    // Gravel: null when the source is gone, as for a restored route naming a source deleted since.
     val appstoreService = viewModelScope.async {
-        val source = appstoreSourceDao.getSourceById(appstoreSourceId)!!
-        get<AppstoreService> { parametersOf(source) }
+        appstoreSourceDao.getSourceById(appstoreSourceId)?.let { source ->
+            get<AppstoreService> { parametersOf(source) }
+        }
     }
 
     private fun load(watchType: WatchType) {
         viewModelScope.launch {
-            val service = appstoreService.await()
+            val service = appstoreService.await() ?: run {
+                logger.w { "Appstore source $appstoreSourceId is gone; showing an empty collection" }
+                val done = LoadState.NotLoading(endOfPaginationReached = true)
+                loadedApps = flowOf(PagingData.empty(LoadStates(done, done, done)))
+                return@launch
+            }
             val appTypeForFetch = when {
                 path.contains("category") -> null
                 else -> appType

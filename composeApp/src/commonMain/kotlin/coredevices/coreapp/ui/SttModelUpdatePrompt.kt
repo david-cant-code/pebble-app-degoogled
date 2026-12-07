@@ -7,12 +7,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.DialogProperties
 import PlatformContext
+import com.anopticlabs.gravel.rebble.RebbleAccountNotice
 import com.russhwolf.settings.Settings
 import coredevices.coreapp.STT_MODE_BEFORE_UPDATE_KEY
 import coredevices.coreapp.STT_UPDATE_NOTIFICATION_ID
@@ -52,6 +54,8 @@ fun SttModelUpdatePrompt() {
     val configHolder: CoreConfigHolder = koinInject()
     val settings: Settings = koinInject()
     val platformContext: PlatformContext = koinInject()
+    val rebbleAccountNotice: RebbleAccountNotice = koinInject()
+    val rebbleAccountOwed by rebbleAccountNotice.owed.collectAsState()
     // Chosen after the speed probe, so a slow phone is offered a tier it
     // can run inside the watch's dictation window.
     var targetModel by remember { mutableStateOf<String?>(null) }
@@ -92,6 +96,8 @@ fun SttModelUpdatePrompt() {
 
     val target = targetModel
     if (!needsUpdate || target == null) return
+    // Gravel: waits for the Rebble account notice.
+    if (rebbleAccountOwed != null) return
 
     fun startDownload() {
         // Upstream dismisses the "model update available" nag once the user

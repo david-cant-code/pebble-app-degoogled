@@ -13,9 +13,9 @@ dependency injection seam rather than deleting upstream code. Upstream
 call sites stay intact, which keeps upstream commits cheap to
 cherry-pick: a pick brings in new call sites against the same
 interfaces, and Gravel's bindings decide what those calls actually do.
-Each seam below is additionally built so that
-accidentally re-enabling the removed functionality fails loudly at build
-time instead of quietly coming back.
+Each seam below, unless its section says otherwise, is additionally
+built so that accidentally re-enabling the removed functionality fails
+loudly at build time instead of quietly coming back.
 
 The same idea applies to the manifest. Upstream declares four adb-driven
 QA receivers (settings write, dev connection server, QEMU watch attach,
@@ -287,6 +287,144 @@ cherry-picks.
 Push either registers a device token with Google or does not exist, so
 `PushMessaging`, `PushService`, and their call sites were deleted outright
 rather than no-opped.
+
+## Rebble services
+
+Rebble dictation is unplugged at the dictation router's seam:
+`watchModule` hands `STTRouter` upstream's `NullTranscriptionProvider`
+as its Rebble leg and binds neither `RebbleAsrService` nor
+`RebbleAsrTranscription`, whose files stay in the tree. Putting them
+back still builds; tests catch it instead:
+`RebbleSpeechSentinelTest` reads the tracked source (no code outside
+their own files names the two classes, and the router's leg is the null
+provider), and the instrumented `RebbleSpeechGraphTest` checks the
+running app's graph. The three Rebble modes stay in `CactusSTTMode`,
+the speech-mode setting under upstream's name from before whisper
+replaced the Cactus engine (the comment at the top of `Cactus.kt` says
+why), and
+`moveRebbleSpeechModesToLocal` moves a selected Rebble mode to Local
+Only at each launch, before the model migration, and moves or drops a
+stashed one (its KDoc says which). The Rebble-mode branches named
+elsewhere in these notes stay in the code. Rebble's dictation server,
+which those modes used, sends the audio to Google Cloud Speech-to-Text
+(`pebble-dev/rebble-asr`, master, `asr/__init__.py`, `speech_client`).
+
+Rebble sign-in is unplugged at the account seam: `watchModule` binds
+`SignedOutPebbleAccount` and `NoBootConfig` where upstream binds
+`RealPebbleAccount` and `RealBootConfigProvider`, whose files stay in
+the tree. Code that reads the account finds it signed out, a token
+handed to it is dropped, and there is no boot config to read, so
+watchapps get an empty account token. `refusedByGravel` refuses the
+sign-in return link (`pebble://custom-boot-config-url`), and turning on
+a rebble.io store source no longer opens Rebble's sign-in page.
+`MainActivity`, `CoreDeepLinkHandler` and `AppNavHost` log an incoming
+link by its scheme and host only (`linkForLog`). When a launch finds
+sign-in data an earlier version stored (the token, developer-portal ID,
+boot-config URL, cached boot config and its fetch time),
+`removeRebbleSignIn` first runs `emptyLogCopies`, which empties the app
+log and deletes the log's rotated copy, the last Export logs dump and
+the old export zips, because earlier versions also logged the sign-in
+link and boot config; it then deletes that data, even when a copy could
+not be deleted. Putting the upstream classes back still builds;
+`RebbleSignInSentinelTest` reads the tracked source and the instrumented
+`RebbleSignInGraphTest` checks the running app's graph.
+
+The built-in Rebble App Store stays, works signed out and is off until
+the user turns it on: `INITIAL_APPSTORE_SOURCES` adds it turned off, it
+has no Delete button, upstream's collector that turned it on and off
+with sign-in is gone, and `watchModule` no longer binds upstream's
+search client for Rebble's store index. Ticking it in Configure
+Appstore Sources shows `RebbleStoreTurnOnDialog`, which says the store
+runs on Google Cloud and what each download gives Google; Turn on
+records the acknowledgement (`RebbleStoreAcknowledgement`) and then
+turns the store on. `ResetBuiltInRebbleStore`, a Room open callback
+that `utilModule` hands to `getCoreRoomDatabase`, runs while no
+acknowledgement is recorded: when the app opens its Room database
+(`CoreDatabase`), it turns the built-in store off and deletes its
+hearts and Hearted collections, which earlier versions turned on with
+Rebble sign-in and filled from the account (its comment says when Room
+runs it). A failed reset is logged and tried again the next time the
+app's process starts.
+
+While the store is off, Gravel works to send nothing to Rebble's
+servers or Google's storage. `RebbleStoreSwitch` counts the store as on
+only with its row on and the acknowledgement recorded. The store's
+client and search, the file gate and the image loader ask it; the
+refresh reads the row:
+
+- The built-in store's own client refuses its requests
+  (`refuseWhileRebbleStoreOff`, installed by `AppstoreService`), and
+  its search index on Algolia is not asked (`searchRefused`).
+- Configure Appstore Sources refreshes only the stores whose row is on.
+- An app's file download asks `RebbleStoreDownloadGate`, the
+  `PbwDownloadGate` that `utilModule` binds, at the link and at each
+  redirect (`StaticLockerPBWCache.handleCacheMiss`,
+  `askGateOnEveryHop`), and a file on Rebble's servers or Google's
+  storage is refused. Where the app binds no gate, libpebble3's
+  `UnboundPbwDownloadGate` refuses Google's storage.
+- The image loader refuses pictures from Rebble's servers or Google's
+  storage: `RebbleImageGate` at the first address, cached pictures
+  included, and `refuseRebblePictureHops` on its network client at each
+  redirect.
+
+Apps installed from the store keep its file and picture links, which is
+what the last two layers are for. A refused download queues the app in
+`RebbleDownloadNotice`, once per app: a notification on the App notices
+channel when the app joins the queue, and a popup at the app root for
+each queued app in turn, newest first, kept in the app's settings until
+its OK is tapped.
+
+What can still get through. The file and picture checks recognize
+servers by name (rebble.io hosts and the Google storage hosts
+`isOnGoogleStorage` lists), so a file or picture on a Google Cloud
+server under another name is not caught; the store's client and search
+go by which store it is. Core's servers sit behind Cloudflare, and
+where they run is not visible. A name with '%', non-ASCII characters or
+an xn-- label counts as a match, so app files and pictures at such an
+address are refused too. The layers cover the store's own requests, app
+files and pictures; Rebble's firmware update checks (cohorts.rebble.io),
+the firmware files they offer, and language packs (binaries.rebble.io)
+also run on Google Cloud and do not ask the switch. A store added in
+Settings, at any address, keeps an unswitched client; only its pictures
+and app files on Rebble's servers or Google's storage are refused while
+the built-in store is off. Store searches go to Algolia for each
+built-in store that is on (App store search, below).
+
+`RebbleStoreSentinelTest` reads the tracked source for the wiring,
+including `handleCacheMiss`'s ask, which no test runs. On the host,
+`RebbleStoreTest` runs the switch, the reset's guard and the store
+client's check, `RebbleStoreClientTest` that check and the search
+decision inside `AppstoreService`, `StoreRefreshTest` the refresh,
+`RebbleStoreDownloadsTest` the download gate, the notice and the
+picture checks, and `PbwDownloadGateTest` the address list and the
+check at each redirect. On a phone, `RebbleStoreResetTest` runs the
+reset on real SQLite, `RebbleStoreGraphTest` the running app's
+download gate and notification, its image loader (a cached picture
+included), and that loader's own network fetcher, and
+`RebbleStoreTurnOnScreenTest` the tick on Configure Appstore Sources
+and its popup.
+
+An update that finds Rebble sign-in data or a Rebble dictation mode owes
+`RebbleAccountNotice`: the two launch steps above call it before they
+move or delete anything, and it keeps its own record in the app's
+settings, so once it is closed, data found again does not owe it again.
+After the model migration and the sign-in removal have run, `announce`
+asks for its notification on the App notices channel unless its record
+says it already asked, and lets its popup show at the app root, after
+the notices the refused-download popup waits for, until OK is tapped or
+the model it offers finishes downloading while the popup is up. The
+refused-download popup and the two speech-model prompts ("Voice
+recognition upgraded" and the offer of a faster model) wait while it is
+owed. Its dictation paragraph shows only while Local Only is selected;
+where that came from a Rebble mode and the selected model is not
+installed on a phone that can run one, the popup offers the recommended
+model and selects it once the download is scheduled.
+`RebbleAccountNoticeTest` runs the text, the record, when the popup is
+due and when it offers a download on the host;
+`RebbleAccountNoticeSentinelTest` reads the wiring, the model selection
+included; and on a phone `RebbleAccountNoticeGraphTest` runs the
+notification, the popup, and, where the phone can run whisper, its
+Download offer and Back.
 
 ## Watchapp permissions (phone-side network and location)
 
@@ -2492,10 +2630,11 @@ auto-verified claim comes back in a tracked manifest.
 
 ## App store search
 
-Both app store feeds (Core Devices and Rebble) keep their search index on
-Algolia, and upstream queries it straight from the phone with per-feed
-search-only keys (`AppstoreSources.kt`), so every store search is a
-request to a third party, one per enabled feed. Gravel keeps the
+Both built-in app stores (Pebble and Rebble) keep their search index on
+Algolia, and upstream queries it straight from the phone with per-store
+search-only keys (`AppstoreSources.kt`), so a store search is a request
+to a third party for each built-in store that is on. A store added in
+Settings has no search keys and is not searched. Gravel keeps the
 feature (neither store offers another search API) and narrows what the
 requests carry:
 

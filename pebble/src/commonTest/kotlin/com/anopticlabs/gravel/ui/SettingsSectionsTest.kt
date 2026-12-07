@@ -48,39 +48,24 @@ class SettingsSectionsTest {
     }
 
     @Test
-    fun theOfflineNoteShowsUnderLocalOnlyAndLocalWithRebbleFallback() {
+    fun theOfflineNoteShowsUnderLocalOnlyAlone() {
         for (mode in CactusSTTMode.entries) {
-            val note = offlineAccuracyNote(mode, serverConfigured = true, rebbleAvailable = true)
-            val expected = mode == CactusSTTMode.LocalOnly || mode == CactusSTTMode.RebbleFallback
-            assertEquals(expected, note != null, "mode $mode")
+            for (serverConfigured in listOf(true, false)) {
+                val note = offlineAccuracyNote(mode, serverConfigured)
+                assertEquals(mode == CactusSTTMode.LocalOnly, note != null, "mode $mode, server $serverConfigured")
+            }
         }
     }
 
     @Test
     fun theOfflineNoteNamesAModeThisPhoneCanPick() {
         assertTrue(
-            offlineAccuracyNote(CactusSTTMode.LocalOnly, serverConfigured = true, rebbleAvailable = false)!!
+            offlineAccuracyNote(CactusSTTMode.LocalOnly, serverConfigured = true)!!
                 .contains("Server (with Local Fallback) tries your server first"),
         )
         assertTrue(
-            offlineAccuracyNote(CactusSTTMode.LocalOnly, serverConfigured = false, rebbleAvailable = true)!!
-                .contains("Rebble (with Local Fallback)"),
-        )
-        assertTrue(
-            offlineAccuracyNote(CactusSTTMode.RebbleFallback, serverConfigured = true, rebbleAvailable = true)!!
-                .contains("Rebble (with Local Fallback)"),
-        )
-        assertTrue(
-            offlineAccuracyNote(CactusSTTMode.LocalOnly, serverConfigured = false, rebbleAvailable = false)!!
+            offlineAccuracyNote(CactusSTTMode.LocalOnly, serverConfigured = false)!!
                 .contains("Setting up a Self-hosted Server adds Server (with Local Fallback)"),
-        )
-        assertTrue(
-            offlineAccuracyNote(CactusSTTMode.RebbleFallback, serverConfigured = true, rebbleAvailable = false)!!
-                .contains("Server (with Local Fallback) tries your server first"),
-        )
-        assertTrue(
-            offlineAccuracyNote(CactusSTTMode.RebbleFallback, serverConfigured = false, rebbleAvailable = false)!!
-                .contains("Setting up a Self-hosted Server"),
         )
     }
 

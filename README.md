@@ -40,21 +40,31 @@ De-google work is completed, all telemetry is removed. What remains is polish an
 ## Goals
 
 - **No Google Play services / Firebase.** Everything the watch needs must
-  work on a de-Googled phone.
+  work on a de-Googled phone. Rebble dictation, which uses Google's speech
+  service, is removed, and so is Rebble sign-in. The Rebble App Store
+  works without an account. Its servers run on Google Cloud and its app
+  files download from Google's storage, so it is off until you turn it on,
+  and turning it on first says what each download gives Google.
 - **No telemetry.** Crash reporting, analytics heartbeats, and the watch
   firmware-diagnostics relay are removed. Upstream's battery-analytics
   screen is a server-rendered page fed by that relay, so it has no data
   source in Gravel and its entry points are disabled; usable battery
-  analytics would need a local, on-device reimplementation. The hosts the
-  app talks to are fixed in the app, with two exceptions you control: an
-  app store source you add yourself is fetched from the host you entered,
-  with no account token attached and no store search sent to it, and a
-  transcription server you configure receives your dictation audio and,
+  analytics would need a local, on-device reimplementation. The services
+  the app talks to are built into it, with three exceptions you control:
+  an app store source you add yourself is fetched from the host you
+  entered, with no store search sent to it;
+  a transcription server you configure receives your dictation audio and,
   in the server modes, your Notebook recordings (nothing is sent unless
-  you set one up). Problem reports are a manual
-  export: Settings > Get Help > Export logs writes a zip (app log, device
-  summary, anything you attach) for you to add to an issue yourself, and
-  nothing in the app can upload it.
+  you set one up); and a watchapp you give internet access can connect to
+  hosts its developer chose. Each app store, built in or added, decides
+  where its pictures and app files come from: the Pebble App Store's app
+  files download from Cloudflare's storage (Cloudflare R2), and the Rebble
+  App Store's from Google's (Google Cloud Storage). Rebble's firmware
+  service decides the same way where a legacy watch's update downloads
+  from (Rebble's own servers). Problem reports are a manual export:
+  Settings > Get Help > Export logs writes a zip (app log, device summary,
+  anything you attach) for you to add to an issue yourself, and nothing in
+  the app can upload it.
 - **Hardening beyond the de-Googling.** The app's own attack surface is in
   scope, not just its Google dependencies
   ([KNOWN_ISSUES.md](KNOWN_ISSUES.md) records the trade-offs). Landed so far:

@@ -86,15 +86,6 @@ limit, checks and the picker report that they are rate limited until GitHub's
 limit resets. This entry leaves the file if checks move to a source without a
 per-address limit.
 
-## A link from another app can start a firmware update check
-
-**Status: deferred; upstream behavior, to be changed on its own branch.**
-
-Upstream's Rebble sign-in link, which any app can open, runs a firmware update
-check when it is handled. Each check spends part of the shared GitHub limit
-(see "Update checks share GitHub's anonymous hourly limit"). The fix is for the
-link to start no check. This entry leaves the file when it no longer does.
-
 ## Classic PebbleKit broadcasts cannot be restricted to authorized callers
 
 **Status: accepted while the classic toggle is on; the surface is off by
@@ -697,6 +688,37 @@ digest (see "Language pack downloads are not digest-pinned"). The fix is a
 confirmation step like the firmware one. This entry leaves the file when
 opening a pack asks before installing.
 
+## Some requests reach Rebble's servers on Google Cloud while the Rebble App Store is off
+
+**Status: accepted; legacy watches' firmware updates and most language
+packs come from Rebble.**
+
+While the Rebble App Store is off, Gravel refuses that store's own
+requests. It also refuses app files and pictures from Rebble's servers or
+Google's storage, with checks that go by server name, so a file or picture
+on a Google Cloud server under another name is not caught
+(`DESIGN_NOTES.md`, Rebble services, says which checks and which names).
+The Rebble servers Gravel uses run on Google Cloud, and requests that
+still reach them with the store off include:
+
+- Firmware update checks for legacy Pebble watches (those Core Devices did
+  not make), which run on their own while such a watch is connected, and
+  the download of an update one of those checks offers.
+- Most of the language packs offered for the watch (see "Language pack
+  downloads are not digest-pinned"), when you choose one.
+- The pages of an app store you add on Rebble's store server. Its pictures
+  and app files on Rebble's servers or Google's storage are refused while
+  the Rebble App Store is off.
+
+These requests carry no account. They are handled on Google's machines for
+Rebble, so each gives Rebble and Google the phone's IP address. A firmware
+check also sends the watch's hardware model, that the phone runs Android,
+and Gravel's version; the pages of an added store send that the phone
+runs Android, the watch platform the Apps tab shows apps for, and which
+app you open. Closing the first two needs firmware checks and language
+packs from sources that do not run on Google Cloud; an app store you add
+is reached for as long as you keep it.
+
 ## Auto-resume of interrupted firmware updates is inert in this fork
 
 **Status: accepted; the fork's own update path never arms it.**
@@ -1080,16 +1102,6 @@ recording is prepared. In the modes where local transcription is only a
 fallback, no hold on the speech engine is raised when the watch session
 opens unless the dictation is to stay on the phone, so a local fallback
 meets this whenever a transcription has just started.
-
-## Local (with Rebble Fallback) raises no dictation hold when a watch session opens
-
-**Status: open; raising the hold at the session's opening in that mode
-would close it.**
-
-Under Local (with Rebble Fallback) the phone transcribes a watch dictation
-first, but unlike Local Only and Local (with Server Fallback) the watch
-session's opening does not stop a Notebook transcription, so the dictation
-waits for that transcription to stop as described in the entry above.
 
 ## Notebook reminder times are read only from the phrasings the rules know
 
@@ -1864,9 +1876,9 @@ popup: four of its twelve presets, "Red", "Orange", "Magenta" and
 "Pink", come out at about 4.0:1, 2.5:1, 3.1:1 and 2.6:1, and a custom
 color can drop to about 1.8:1. The category buttons
 on the Apps tab draw black text on the color the store sends: the Pebble
-App Store's measure 6.3:1 to 12.7:1; the Rebble App Store's, shown when
-signed in to Rebble, were not measured, and any store can send a darker
-or see-through color. Closing this means picking whichever of black or
+App Store's measure 6.3:1 to 12.7:1; the Rebble App Store's, shown while
+it is turned on, were not measured, and any store can send a darker or
+see-through color. Closing this means picking whichever of black or
 white contrasts more with the color.
 
 ## Some unreadable category data from an app store can crash the app
@@ -1876,6 +1888,6 @@ white contrasts more with the color.
 Some kinds of category data from an app store that the app cannot read
 crash the app when the Apps tab lists that store's watchapps, and again
 each time it does. This applies to the built-in Pebble App Store, to the
-Rebble App Store while signed in to Rebble, and to any app store source
-you add and keep on. Turning that store off under Configure Appstore
-Sources in Settings stops it.
+Rebble App Store while it is turned on, and to any app store source you
+add and keep on. Turning that store off under Configure Appstore Sources
+in Settings stops it.

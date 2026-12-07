@@ -15,11 +15,7 @@ import kotlin.test.assertTrue
 
 /**
  * Pins the fork's notifyLocal/cancelNotifyLocal actuals, the replacement for
- * the deleted kmpnotifier local-notification path. Its only production caller
- * is the incompatible-model nudge, which is dead on a clean install
- * (no downloaded models) and only fires in the field on a weights-version
- * bump, with failures swallowed by the caller's catch, so nothing else would
- * surface a broken implementation before it mattered.
+ * the deleted kmpnotifier local-notification path.
  */
 class LocalNotifyTest {
     private companion object {
@@ -50,6 +46,7 @@ class LocalNotifyTest {
         assertEquals(CHANNEL_ID, posted.notification.channelId)
         assertEquals("Test title", posted.notification.extras.getCharSequence("android.title"))
         assertEquals("Test message", posted.notification.extras.getCharSequence("android.text"))
+        assertEquals("Test message", posted.notification.extras.getCharSequence("android.bigText"))
     }
 
     @Test

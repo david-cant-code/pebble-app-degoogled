@@ -2,7 +2,15 @@ package coredevices.coreapp.di
 
 import AppUpdateTracker
 import NextBugReportContext
+import PlatformContext
 import com.anopticlabs.gravel.models.InferenceExclusion
+import com.anopticlabs.gravel.locker.PbwDownloadGate
+import com.anopticlabs.gravel.rebble.REBBLE_DOWNLOAD_NOTIFICATION_ID
+import com.anopticlabs.gravel.rebble.REBBLE_ACCOUNT_NOTIFICATION_ID
+import com.anopticlabs.gravel.rebble.RebbleAccountNotice
+import com.anopticlabs.gravel.rebble.RebbleDownloadNotice
+import com.anopticlabs.gravel.rebble.RebbleStoreDownloadGate
+import com.anopticlabs.gravel.rebble.ResetBuiltInRebbleStore
 import com.anopticlabs.gravel.transcription.ServerDictationHold
 import com.russhwolf.settings.Settings
 import coredevices.CoreBackgroundSync
@@ -17,6 +25,8 @@ import coredevices.coreapp.ui.navigation.CoreDeepLinkHandler
 import coredevices.coreapp.ui.screens.BugReportProcessor
 import coredevices.coreapp.ui.screens.OnboardingViewModel
 import coredevices.coreapp.util.FileLogWriter
+import coredevices.coreapp.util.cancelNotifyLocal
+import coredevices.coreapp.util.notifyLocal
 import coredevices.database.CoreDatabase
 import coredevices.database.UserConfigDao
 import coredevices.database.getCoreRoomDatabase
@@ -78,7 +88,24 @@ val utilModule = module {
     singleOf(::DoneInitialOnboarding)
     singleOf(::AppUpdateTracker)
     singleOf(::RealCoreAnalytics) bind CoreAnalytics::class
-    single { getCoreRoomDatabase(get()) }
+    single { getCoreRoomDatabase(get(), callbacks = listOf(ResetBuiltInRebbleStore(get()))) }
+    single {
+        val context: PlatformContext = get()
+        RebbleDownloadNotice(
+            get(),
+            notify = { title, text -> notifyLocal(context, REBBLE_DOWNLOAD_NOTIFICATION_ID, title, text) },
+            cancelNotification = { cancelNotifyLocal(context, REBBLE_DOWNLOAD_NOTIFICATION_ID) },
+        )
+    }
+    single<PbwDownloadGate> { RebbleStoreDownloadGate(get(), get()) }
+    single {
+        val context: PlatformContext = get()
+        RebbleAccountNotice(
+            get(),
+            notify = { title, text -> notifyLocal(context, REBBLE_ACCOUNT_NOTIFICATION_ID, title, text) },
+            cancelNotification = { cancelNotifyLocal(context, REBBLE_ACCOUNT_NOTIFICATION_ID) },
+        )
+    }
     single { get<CoreDatabase>().analyticsDao() }
     single { get<CoreDatabase>().appstoreSourceDao() }
     single { get<CoreDatabase>().appstoreCollectionDao() }

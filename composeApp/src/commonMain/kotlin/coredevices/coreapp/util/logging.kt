@@ -217,6 +217,26 @@ class FileLogWriter : LogWriter(), AutoCloseable {
             }
         }
     }
+
+    /** Gravel: empties the log, deletes its rotated copy and the dump [dumpLogs] leaves behind, and says whether all went. */
+    suspend fun clear(): Boolean = withContext(logScope.coroutineContext) {
+        logMutex.withLock {
+            // Before startLogProcessing has run, nothing has the log open yet.
+            val open = this@FileLogWriter::logContext.isInitialized
+            if (open) logContext.sink.closeQuietly()
+            var allGone = true
+            for (name in listOf("latest.log", "previous.log.gz", "upload.log")) {
+                try {
+                    SystemFileSystem.delete(Path(getLogsCacheDir() + "/" + name), mustExist = false)
+                } catch (e: Exception) {
+                    Logger.w(e) { "Could not delete log file $name" }
+                    allGone = false
+                }
+            }
+            if (open) logContext.sink = SystemFileSystem.sink(logContext.path, true).buffered()
+            allGone
+        }
+    }
 }
 
 fun AutoCloseable.closeQuietly() = try {

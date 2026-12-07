@@ -54,7 +54,7 @@ class RealPebbleAccountTest {
 
     private fun buildAccount(settings: MapSettings, cipher: SecretCipher) = RealPebbleAccount(
         settings = settings,
-        pebbleWebServices = FakeWebServices,
+        pebbleWebServices = FakeWebServices(),
         bootConfigProvider = FakeBootConfig,
         usersDao = FakeUsersDao,
         secretCipher = cipher,
@@ -78,7 +78,7 @@ class RealPebbleAccountTest {
         override suspend fun getBootConfig(): BootConfig? = null
     }
 
-    private object FakeUsersDao : UsersDao {
+    internal object FakeUsersDao : UsersDao {
         override val user: Flow<PebbleUser?> = flow { emit(null) }
         override val loginEvents: Flow<PebbleUser> = flow {}
         override suspend fun updateTodoBlockId(todoBlockId: String) {}
@@ -88,7 +88,7 @@ class RealPebbleAccountTest {
         override fun init() {}
     }
 
-    private object FakeWebServices : PebbleWebServices {
+    internal open class FakeWebServices : PebbleWebServices {
         override suspend fun fetchUsersMePebble(): UsersMeResponse? = null
         override suspend fun fetchUsersMeCore(): CoreUsersMe? = null
         override suspend fun fetchPebbleLocker(): LockerModel? = null
