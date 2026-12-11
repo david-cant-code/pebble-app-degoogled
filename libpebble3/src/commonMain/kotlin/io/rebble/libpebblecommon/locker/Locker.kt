@@ -1,6 +1,11 @@
 package io.rebble.libpebblecommon.locker
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.locker.BUILT_IN_WATCH_APP_IDS
+import com.anopticlabs.gravel.locker.MAX_PBW_DOWNLOAD_BYTES
+import com.anopticlabs.gravel.locker.MAX_PKJS_BYTES
+import com.anopticlabs.gravel.locker.isUsablePkjsCopy
+import com.anopticlabs.gravel.locker.passesGravelChecks
 import com.anopticlabs.gravel.locker.PbwDownloadGate
 import com.anopticlabs.gravel.locker.PbwDownloadRefused
 import com.anopticlabs.gravel.locker.PbwRequestApp
@@ -10,7 +15,7 @@ import com.anopticlabs.gravel.watchapp.sha256Hex
 import com.russhwolf.settings.Settings
 import com.russhwolf.settings.set
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.CancellationException
@@ -29,11 +34,13 @@ import io.rebble.libpebblecommon.connection.endpointmanager.blobdb.TimeProvider
 import io.rebble.libpebblecommon.database.Database
 import io.rebble.libpebblecommon.database.dao.LockerEntryRealDao
 import io.rebble.libpebblecommon.database.entity.CompanionApp
+import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.database.entity.LockerEntry
 import io.rebble.libpebblecommon.database.entity.LockerEntryAppstoreData
 import io.rebble.libpebblecommon.database.entity.LockerEntryPlatform
 import io.rebble.libpebblecommon.di.LibPebbleCoroutineScope
 import io.rebble.libpebblecommon.disk.pbw.PbwApp
+import io.rebble.libpebblecommon.disk.pbw.readAtMost
 import io.rebble.libpebblecommon.disk.pbw.toLockerEntry
 import io.rebble.libpebblecommon.metadata.WatchType
 import io.rebble.libpebblecommon.web.LockerModelWrapper
@@ -97,9 +104,15 @@ class Locker(
         private val PREF_KEY_HAVE_INSERTED_SYSTEM_APPS_AT_CORRECT_POSITION = "have_inserted_system_apps_at_correct_position_v4"
     }
 
-    override suspend fun sideloadApp(pbwPath: Path): Boolean =
+    override suspend fun sideloadApp(pbwPath: Path): Boolean = sideloadAppWithPermissions(pbwPath, emptyMap())
+
+    // Gravel
+    override suspend fun sideloadAppWithPermissions(
+        pbwPath: Path,
+        permissions: Map<LockerAppPermissionType, PermissionSetting>,
+    ): Boolean =
         try {
-            sideloadApp(pbwApp = PbwApp(pbwPath), loadOnWatch = true)
+            sideloadApp(pbwApp = PbwApp(pbwPath), loadOnWatch = true, permissions = permissions)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -292,32 +305,54 @@ class Locker(
      * This will insert the app into the locker database and optionally install it/launch it on the watch.
      * @param pbwApp The app to sideload.
      * @param loadOnWatch Whether to fully install the app on the watch (launch it). Defaults to true.
+     * @param permissions Gravel: stored for the app with [storeWithPermissions].
      */
-    suspend fun sideloadApp(pbwApp: PbwApp, loadOnWatch: Boolean): Boolean {
+    suspend fun sideloadApp(
+        pbwApp: PbwApp,
+        loadOnWatch: Boolean,
+        permissions: Map<LockerAppPermissionType, PermissionSetting> = emptyMap(),
+    ): Boolean {
         logger.d { "Sideloading app ${pbwApp.info.longName}" }
+        // Gravel: storing it would replace that built-in's locker entry.
+        if (Uuid.parse(pbwApp.info.uuid) in BUILT_IN_WATCH_APP_IDS) {
+            logger.w { "Refusing a PBW that claims a built-in watch app's id" }
+            return false
+        }
+        if (!pbwApp.passesGravelChecks()) {
+            logger.w { "Refusing a PBW that fails Gravel's file checks" }
+            return false
+        }
         val type = if (pbwApp.info.watchapp.watchface) AppType.Watchface else AppType.Watchapp
         val lockerEntry = pbwApp.toLockerEntry(clock.now(), orderIndexForInsert(type))
-        lockerPBWCache.deleteApp(lockerEntry.id)  // Clear old version(s) if re-sideloading
-        pbwApp.source().buffered().use {
-            lockerPBWCache.addPBWFileForApp(lockerEntry.id, pbwApp.info.versionLabel, it)
-        }
-        val tasks = if (loadOnWatch) {
-            watchManager.watches.value.filterIsInstance<ConnectedPebbleDevice>().map {
-                libPebbleCoroutineScope.async {
-                    val entryStatus = lockerEntryDao.existsOnWatch(
-                        it.identifier.asString,
-                        lockerEntry.id
-                    ).drop(1).first()
-                    if (entryStatus) {
-                        logger.d { "App synced, launching" }
-                        it.launchApp(lockerEntry.id)
+        // Gravel: the permissions go in before the PBW and the entry; a failed store also drops the new PBW.
+        val tasks = lockerAppPermissionDao.storeWithPermissions(
+            lockerEntry.id,
+            permissions,
+            undo = { lockerPBWCache.deleteApp(lockerEntry.id) },
+        ) {
+            lockerPBWCache.deleteApp(lockerEntry.id)  // Clear old version(s) if re-sideloading
+            pbwApp.source().buffered().use {
+                lockerPBWCache.addPBWFileForApp(lockerEntry.id, pbwApp.info.versionLabel, it)
+            }
+            val tasks = if (loadOnWatch) {
+                watchManager.watches.value.filterIsInstance<ConnectedPebbleDevice>().map {
+                    libPebbleCoroutineScope.async {
+                        val entryStatus = lockerEntryDao.existsOnWatch(
+                            it.identifier.asString,
+                            lockerEntry.id
+                        ).drop(1).first()
+                        if (entryStatus) {
+                            logger.d { "App synced, launching" }
+                            it.launchApp(lockerEntry.id)
+                        }
                     }
                 }
+            } else {
+                null
             }
-        } else {
-            null
+            lockerEntryDao.insertOrReplaceAndOrder(lockerEntry, config.value.lockerSyncLimitV2)
+            tasks
         }
-        lockerEntryDao.insertOrReplaceAndOrder(lockerEntry, config.value.lockerSyncLimitV2)
         performCacheCleanup()
         return try {
             withTimeout(40.seconds) {
@@ -565,37 +600,49 @@ class StaticLockerPBWCache(
 
     override suspend fun handleCacheMiss(appId: Uuid, version: String, locker: Locker): Path? {
         logger.d { "handleCacheMiss: $appId" }
-        val pbwPath = pathForApp(appId, version)
         val app = locker.getApp(appId)
         val pbwUrl = app?.appstoreData?.pbwLink ?: return null
+        return download(appId, version, pbwUrl, app.title)
+    }
+
+    // Gravel: apart from the locker lookup, so jvm tests can run it.
+    internal suspend fun download(appId: Uuid, version: String, pbwUrl: String, title: String): Path? {
+        val pbwPath = pathForApp(appId, version)
         // Gravel: the embedding app may refuse the download.
-        if (!downloadGate.mayDownload(pbwUrl, appId, app.title)) {
+        if (!downloadGate.mayDownload(pbwUrl, appId, title)) {
             logger.i { "pbw download refused" }
             return null
         }
         return try {
             withTimeout(20.seconds) {
                 logger.d { "get: $pbwUrl" }
-                val response = try {
-                    pbwClient.get(pbwUrl) { attributes.put(PbwRequestApp, appId to app.title) }
+                try {
+                    // Gravel: streamed (ktor 3.5.1: HttpStatement.execute(block) skips SaveBody, which get() runs) and
+                    // read to one byte past the cap, so a larger file is refused without being read whole.
+                    pbwClient.prepareGet(pbwUrl) { attributes.put(PbwRequestApp, appId to title) }.execute { response ->
+                        if (!response.status.isSuccess()) {
+                            logger.i("http call failed: $response")
+                            errorTracker.reportError(UserFacingError.FailedToDownloadPbw("Error fetching pbw: ${response.status.description}"))
+                            return@execute null
+                        }
+                        val body = response.bodyAsChannel().readRemaining(MAX_PBW_DOWNLOAD_BYTES + 1)
+                        if (body.request(MAX_PBW_DOWNLOAD_BYTES + 1)) {
+                            logger.w { "pbw download over $MAX_PBW_DOWNLOAD_BYTES bytes" }
+                            errorTracker.reportError(UserFacingError.FailedToDownloadPbw("Error fetching pbw: the file is too large"))
+                            return@execute null
+                        }
+                        SystemFileSystem.sink(pbwPath).use { sink -> body.transferTo(sink) }
+                        logger.d { "Successfully fetched pbw to: $pbwPath" }
+                        pbwPath
+                    }
                 } catch (_: PbwDownloadRefused) {
                     logger.i { "pbw download refused at a redirect" }
-                    return@withTimeout null
+                    null
                 } catch (e: IOException) {
                     logger.w(e) { "Error fetching pbw: ${e.message}" }
                     errorTracker.reportError(UserFacingError.FailedToDownloadPbw("Error fetching pbw: ${e.message}"))
-                    return@withTimeout null
+                    null
                 }
-                if (!response.status.isSuccess()) {
-                    logger.i("http call failed: $response")
-                    errorTracker.reportError(UserFacingError.FailedToDownloadPbw("Error fetching pbw: ${response.status.description}"))
-                    return@withTimeout null
-                }
-                SystemFileSystem.sink(pbwPath).use { sink ->
-                    response.bodyAsChannel().readRemaining().transferTo(sink)
-                }
-                logger.d { "Successfully fetched pbw to: $pbwPath" }
-                pbwPath
             }
         } catch (_: TimeoutCancellationException) {
             logger.w { "Timeout fetching pbw" }
@@ -754,12 +801,16 @@ abstract class LockerPBWCache(private val context: AppContext) {
         val pkjsPath = pkjsPathForApp(appId)
         val appPath = pathForApp(appId, version)
         return when {
-            SystemFileSystem.exists(pkjsPath) -> pkjsPath
+            // Gravel: a copy over the cap is not used; the code is extracted again with the capped read. Gravel's own
+            // copy can be over the cap, since bytes that are not UTF-8 are written as three-byte replacement
+            // characters; such code is extracted again each time.
+            isUsablePkjsCopy(pkjsPath) -> pkjsPath
             SystemFileSystem.exists(appPath) -> {
                 SystemFileSystem.createDirectories(pkjsCacheDir, false)
                 val pbwApp = PbwApp(pathForApp(appId, version))
                 pbwApp.getPKJSFile().use { source ->
-                    val js = sanitizeJS(source.readString())
+                    // Gravel: capped like the other files read from a PBW.
+                    val js = sanitizeJS(source.readAtMost(MAX_PKJS_BYTES, "pebble-js-app.js"))
                     SystemFileSystem.sink(pkjsPath).buffered().use { sink ->
                         sink.writeString(js)
                     }

@@ -174,6 +174,11 @@ class FakeLibPebble : LibPebble {
         return true
     }
 
+    override suspend fun sideloadAppWithPermissions(
+        pbwPath: Path,
+        permissions: Map<LockerAppPermissionType, PermissionSetting>,
+    ): Boolean = true
+
     override fun getAllLockerBasicInfo(): Flow<List<AppBasicProperties>> {
         return flow { emit(emptyList()) }
     }

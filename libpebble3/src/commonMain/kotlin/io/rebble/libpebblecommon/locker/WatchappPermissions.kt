@@ -4,9 +4,13 @@ import io.rebble.libpebblecommon.LibPebbleConfigFlow
 import io.rebble.libpebblecommon.database.dao.LockerAppPermissionDao
 import io.rebble.libpebblecommon.database.entity.LockerAppPermission
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.uuid.Uuid
 
 /**
@@ -97,15 +101,52 @@ class WatchappPermissionResolver(
         uuid: Uuid,
         type: LockerAppPermissionType,
         setting: PermissionSetting,
-    ) {
-        when (setting) {
-            PermissionSetting.FollowGlobal ->
-                permissionDao.deleteByAppUuidAndPermission(uuid, type)
-            PermissionSetting.Allow ->
-                permissionDao.insertOrReplace(LockerAppPermission(uuid, type, granted = true))
-            PermissionSetting.Deny ->
-                permissionDao.insertOrReplace(LockerAppPermission(uuid, type, granted = false))
+    ) = permissionDao.setSetting(uuid, type, setting)
+}
+
+/** Gravel: one [storeWithPermissions] runs at a time, so a restore cannot remove rows another one just wrote. */
+private val storeLock = Mutex()
+
+/**
+ * Gravel: stores [permissions] for the app [id], then runs [store]. On a failure it tries to put the app's earlier
+ * permissions back, runs [undo] if [store] had started, and rethrows the failure. Calls run one at a time, so [store]
+ * must not call this again.
+ */
+internal suspend fun <T> LockerAppPermissionDao.storeWithPermissions(
+    id: Uuid,
+    permissions: Map<LockerAppPermissionType, PermissionSetting>,
+    undo: suspend () -> Unit,
+    store: suspend () -> T,
+): T = storeLock.withLock {
+    val earlier = getByAppUuid(id)
+    var storing = false
+    try {
+        permissions.forEach { (type, setting) -> setSetting(id, type, setting) }
+        storing = true
+        return store()
+    } catch (e: Throwable) {
+        // The restore and undo run independently of each other; their failures ride along on the original one.
+        withContext(NonCancellable) {
+            runCatching {
+                deleteByAppUuid(id)
+                earlier.forEach { insertOrReplace(it) }
+            }.exceptionOrNull()?.let(e::addSuppressed)
+            if (storing) runCatching { undo() }.exceptionOrNull()?.let(e::addSuppressed)
         }
+        throw e
+    }
+}
+
+/** Stores [setting] for one app and capability in the row-presence model [PermissionSetting] describes. */
+internal suspend fun LockerAppPermissionDao.setSetting(
+    uuid: Uuid,
+    type: LockerAppPermissionType,
+    setting: PermissionSetting,
+) {
+    when (setting) {
+        PermissionSetting.FollowGlobal -> deleteByAppUuidAndPermission(uuid, type)
+        PermissionSetting.Allow -> insertOrReplace(LockerAppPermission(uuid, type, granted = true))
+        PermissionSetting.Deny -> insertOrReplace(LockerAppPermission(uuid, type, granted = false))
     }
 }
 

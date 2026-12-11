@@ -358,10 +358,10 @@ refresh reads the row:
 - Configure Appstore Sources refreshes only the stores whose row is on.
 - An app's file download asks `RebbleStoreDownloadGate`, the
   `PbwDownloadGate` that `utilModule` binds, at the link and at each
-  redirect (`StaticLockerPBWCache.handleCacheMiss`,
-  `askGateOnEveryHop`), and a file on Rebble's servers or Google's
-  storage is refused. Where the app binds no gate, libpebble3's
-  `UnboundPbwDownloadGate` refuses Google's storage.
+  redirect (`StaticLockerPBWCache.download`, `askGateOnEveryHop`),
+  and a file on Rebble's servers or Google's storage is refused. Where
+  the app binds no gate, libpebble3's `UnboundPbwDownloadGate` refuses
+  Google's storage.
 - The image loader refuses pictures from Rebble's servers or Google's
   storage: `RebbleImageGate` at the first address, cached pictures
   included, and `refuseRebblePictureHops` on its network client at each
@@ -390,8 +390,10 @@ and app files on Rebble's servers or Google's storage are refused while
 the built-in store is off. Store searches go to Algolia for each
 built-in store that is on (App store search, below).
 
-`RebbleStoreSentinelTest` reads the tracked source for the wiring,
-including `handleCacheMiss`'s ask, which no test runs. On the host,
+`RebbleStoreSentinelTest` reads the tracked source for the wiring.
+`StoreDownloadTest` runs both asks of the PBW download (its own and
+the request's) and checks that a refused download sends no request;
+`handleCacheMiss`'s locker lookup before them is not run. On the host,
 `RebbleStoreTest` runs the switch, the reset's guard and the store
 client's check, `RebbleStoreClientTest` that check and the search
 decision inside `AppstoreService`, `StoreRefreshTest` the refresh,

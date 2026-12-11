@@ -9,7 +9,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.IOException
 import kotlinx.io.Source
+import kotlin.time.Duration.Companion.seconds
 
 class PutBytesSession(
     private val putBytesService: PutBytesService
@@ -17,6 +20,9 @@ class PutBytesSession(
     companion object {
         const val APP_PUT_CHUNK_SIZE =
             2000 // Can't be too large to avoid locking up comms, probably
+
+        /** Gravel: how long a read-failure abort waits for the watch's answer before the session is freed. */
+        internal val ABORT_ANSWER_TIMEOUT = 2.seconds
     }
 
     private val _currentSession = MutableStateFlow<CurrentSession?>(null)
@@ -79,7 +85,16 @@ class PutBytesSession(
             val cookie = initResponse.cookie.get()
             emit(SessionState.Open(cookie))
             _currentSession.value = CurrentSession(cookie)
-            val crc32 = transferData(cookie, size, source)
+            val crc32 = try {
+                transferData(cookie, size, source)
+            } catch (e: IOException) {
+                // Gravel: an app file that fails to read sends the watch an abort for its transfer, and the watch's
+                // answer (an ACK or a NACK: PebbleOS main, put_bytes.c prv_do_abort and prv_fail) is taken here, so a
+                // session started next does not read it as its own.
+                putBytesService.send(PutBytesAbort(cookie))
+                withTimeoutOrNull(ABORT_ANSWER_TIMEOUT) { putBytesService.receivedMessages.receive() }
+                throw e
+            }
             val response = putBytesService.sendCommit(cookie, crc32)
             check(response.cookie.get() == cookie) { "Received response for wrong cookie" }
             sendInstall(cookie)
