@@ -2829,8 +2829,8 @@ Core publishes PebbleOS builds as GitHub releases
 on its public changelog (https://ndocs.repebble.com/pebbleos-changelog).
 The "PebbleOS changelog list" workflow copies the changelog's version
 numbers once a day into `pebbleos-changelog.json` on the `firmware-list`
-branch; the workflow file and `.github/changelog/pebbleos_changelog.py`
-hold its rules.
+branch; the workflow file, `.github/changelog/fetch_and_update.sh` and
+`.github/changelog/pebbleos_changelog.py` hold its rules.
 
 - Repository rulesets restrict creating, updating and deleting tags and
   every branch other than `firmware-list` to the admin role, and block
