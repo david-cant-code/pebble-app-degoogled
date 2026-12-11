@@ -27,5 +27,11 @@
             android:name="com.anopticlabs.gravel.notebook.backup.TestGrantProvider"
             android:authorities="com.anopticlabs.gravel.test.grants"
             android:exported="true" />
+
+        <!-- PickedDocumentsTest's documents, read by the app under test like a picked file. -->
+        <provider
+            android:name="com.anopticlabs.gravel.install.TestPickerProvider"
+            android:authorities="com.anopticlabs.gravel.test.picker"
+            android:exported="true" />
     </application>
 </manifest>

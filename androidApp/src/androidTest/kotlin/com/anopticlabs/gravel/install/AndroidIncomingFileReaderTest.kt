@@ -2,6 +2,8 @@ package com.anopticlabs.gravel.install
 
 import androidx.core.content.FileProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import com.anopticlabs.gravel.concurrent.Deadlined
+import com.anopticlabs.gravel.concurrent.awaitWithin
 import com.eygraber.uri.Uri
 import io.rebble.libpebblecommon.connection.AppContext
 import kotlinx.coroutines.CoroutineScope

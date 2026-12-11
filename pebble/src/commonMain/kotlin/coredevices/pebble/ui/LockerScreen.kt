@@ -308,13 +308,8 @@ fun LockerScreen(
         // Gravel: the same install steps as a file another app opens with Gravel.
         val sideloadInstaller: SideloadInstaller = koinInject()
         val incomingFileStore: IncomingFileStore = koinInject()
-        val launchInstallAppDialog = rememberOpenDocumentLauncher {
-            it?.firstOrNull()?.let { file ->
-                val offered = sideloadInstaller.offerApp {
-                    incomingFileStore.copy(file.source, WatchFileKind.App.extension)
-                }
-                if (!offered) file.source.close()
-            }
+        val launchInstallAppDialog = rememberOpenDocumentLauncher { picked ->
+            sideloadInstaller.offerPickedApp(picked) { source -> incomingFileStore.copy(source, WatchFileKind.App.extension) }
         }
         val openInstallAppDialog = remember(launchInstallAppDialog) {
             {

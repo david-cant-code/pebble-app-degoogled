@@ -1,5 +1,6 @@
 package com.anopticlabs.gravel.install
 
+import DocumentAttachment
 import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType.Location
@@ -26,6 +27,9 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.io.Buffer
+import kotlinx.io.RawSource
+import kotlinx.io.buffered
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlinx.io.files.SystemTemporaryDirectory
@@ -35,6 +39,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import com.anopticlabs.gravel.locker.PbwRefusal
@@ -555,5 +560,62 @@ class SideloadInstallerTest {
         assertTrue(installer.offerApp { copied() })
         advanceUntilIdle()
         installer.cancel()
+    }
+
+    // A picked file's source that records whether it was closed.
+    private class PickedSource : RawSource {
+        var closed = false
+        override fun readAtMostTo(sink: Buffer, byteCount: Long): Long = -1
+        override fun close() {
+            closed = true
+        }
+    }
+
+    private fun picked(source: PickedSource) = DocumentAttachment("app.pbw", null, source.buffered(), 0)
+
+    @Test
+    fun aPickedFileIsCopiedFromItsOwnSource() = runTest {
+        val installer = installer(FakeTarget())
+        val file = picked(PickedSource())
+        var copiedFrom: RawSource? = null
+        installer.offerPickedApp(listOf(file)) { copiedFrom = it; copied() }
+        advanceUntilIdle()
+        assertSame(file.source, copiedFrom)
+        assertIs<PendingApp>(installer.pending.value)
+    }
+
+    @Test
+    fun onlyTheFirstPickedFileIsOfferedAndTheOthersAreClosed() = runTest {
+        val installer = installer(FakeTarget())
+        val first = PickedSource()
+        val second = PickedSource()
+        val firstFile = picked(first)
+        var copiedFrom: RawSource? = null
+        installer.offerPickedApp(listOf(firstFile, picked(second))) { copiedFrom = it; copied() }
+        advanceUntilIdle()
+        assertSame(firstFile.source, copiedFrom)
+        assertTrue(second.closed)
+        assertFalse(first.closed)
+    }
+
+    @Test
+    fun aPickThatOpenedNothingSaysSoAndACanceledPickSaysNothing() = runTest {
+        val installer = installer(FakeTarget())
+        val messages = messages(installer)
+        installer.offerPickedApp(null) { error("nothing was picked") }
+        installer.offerPickedApp(emptyList()) { error("nothing could be opened") }
+        advanceUntilIdle()
+        assertEquals(listOf(COULD_NOT_OPEN_FILE_MESSAGE), messages)
+        assertNull(installer.pending.value)
+    }
+
+    @Test
+    fun aPickTurnedAwayClosesItsSource() = runTest {
+        val installer = installer(FakeTarget())
+        installer.offerApp { copied() }
+        advanceUntilIdle()
+        val source = PickedSource()
+        installer.offerPickedApp(listOf(picked(source))) { error("the second file must not be copied") }
+        assertTrue(source.closed)
     }
 }

@@ -2,15 +2,15 @@ package coredevices.pebble
 
 import co.touchlab.kermit.Logger
 import com.eygraber.uri.Uri
+import com.anopticlabs.gravel.concurrent.Deadlined
+import com.anopticlabs.gravel.concurrent.awaitWithin
 import com.anopticlabs.gravel.install.COULD_NOT_OPEN_FILE_MESSAGE
-import com.anopticlabs.gravel.install.Deadlined
 import com.anopticlabs.gravel.install.FILE_TOO_LARGE_MESSAGE
 import com.anopticlabs.gravel.install.INCOMING_FILE_DEADLINE
 import com.anopticlabs.gravel.install.IncomingCopy
 import com.anopticlabs.gravel.install.IncomingFiles
 import com.anopticlabs.gravel.install.SideloadInstaller
 import com.anopticlabs.gravel.install.WatchFileKind
-import com.anopticlabs.gravel.install.awaitWithin
 import com.anopticlabs.gravel.install.deadlineLeft
 import com.anopticlabs.gravel.install.shownText
 import coredevices.analytics.CoreAnalytics

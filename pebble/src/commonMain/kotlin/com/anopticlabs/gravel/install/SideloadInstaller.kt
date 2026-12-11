@@ -1,6 +1,9 @@
 package com.anopticlabs.gravel.install
 
+import DocumentAttachment
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.concurrent.Deadlined
+import com.anopticlabs.gravel.concurrent.awaitWithin
 import com.anopticlabs.gravel.locker.BUILT_IN_WATCH_APP_IDS
 import com.anopticlabs.gravel.locker.PbwRefusal
 import com.anopticlabs.gravel.locker.gravelRefusal
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.io.RawSource
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
 import kotlin.coroutines.cancellation.CancellationException
@@ -138,6 +142,18 @@ class SideloadInstaller(
         onShown: () -> Unit = {},
         copy: suspend () -> IncomingCopy,
     ): Boolean = offer(within, onShown) { prepareApp(copy()) }
+
+    /**
+     * The Locker's Sideload App pick: nothing for a canceled pick (null), a message when nothing picked could be
+     * opened (an empty list), otherwise [offerApp] for the first file, whose source is closed if it is turned away. The
+     * other files' sources are closed.
+     */
+    fun offerPickedApp(picked: List<DocumentAttachment>?, copy: suspend (RawSource) -> IncomingCopy) {
+        if (picked == null) return
+        picked.drop(1).forEach { it.source.close() }
+        val file = picked.firstOrNull() ?: return showMessage(COULD_NOT_OPEN_FILE_MESSAGE)
+        if (!offerApp { copy(file.source) }) file.source.close()
+    }
 
     /** As [offerApp], for a language pack named [name]. */
     fun offerLanguagePack(
