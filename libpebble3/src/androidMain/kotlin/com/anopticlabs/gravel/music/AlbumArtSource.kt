@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.CancellationSignal
+import com.anopticlabs.gravel.content.isOtherAppsContentUri
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -33,17 +34,9 @@ internal const val MAX_ALBUM_ART_SOURCE_PIXELS = 4096L * 4096
 
 internal val ALBUM_ART_READ_TIMEOUT = 5.seconds
 
-/**
- * Whether a media app's artwork URI may be opened: content URIs only, and none served by this
- * app's own providers. The authority's `userId@` prefix is dropped first, as provider lookup does
- * (android16-release, ContextImpl.ApplicationContentResolver.acquireProvider,
- * ContentProvider.getAuthorityWithoutUserId).
- */
-internal fun isOpenableArtUri(scheme: String?, authority: String?, ownAuthorities: Set<String>): Boolean {
-    if (scheme != "content" || authority == null) return false
-    val provider = authority.substringAfterLast('@')
-    return provider.isNotEmpty() && provider !in ownAuthorities
-}
+/** Whether a media app's artwork URI may be opened: another app's content URI ([isOtherAppsContentUri]). */
+internal fun isOpenableArtUri(scheme: String?, authority: String?, ownAuthorities: Set<String>): Boolean =
+    isOtherAppsContentUri(scheme, authority, ownAuthorities)
 
 // The decoded authority, which is the one provider lookup resolves.
 internal fun Uri.isOpenableArtUri(ownAuthorities: Set<String>): Boolean =

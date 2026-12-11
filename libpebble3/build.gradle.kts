@@ -146,6 +146,8 @@ kotlin {
             implementation(libs.ktor.websockets)
             implementation(libs.ktor.cio)
             implementation(libs.ktor.client.okhttp)
+            // Gravel: MockEngine for the store download tests.
+            implementation(libs.ktor.client.mock)
         }
 
         getByName("androidDeviceTest").dependencies {

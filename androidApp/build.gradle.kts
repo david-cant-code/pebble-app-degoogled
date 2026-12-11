@@ -207,6 +207,8 @@ dependencies {
     androidTestImplementation(project(":notebook"))
     // The SQLite driver :util opens CoreDatabase with, for RebbleStoreResetTest's own database.
     androidTestImplementation(libs.sqlite.bundled)
+    // In-memory settings for the Locker that AppFetchRefusalTest builds; libpebble3's own tests use the same artifact.
+    androidTestImplementation(libs.settings.test)
     // The app's image loader, for RebbleStoreGraphTest.
     androidTestImplementation(libs.coil)
     androidTestImplementation(libs.markdown.renderer)

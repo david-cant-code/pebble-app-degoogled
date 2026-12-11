@@ -72,12 +72,12 @@ class RebbleStoreSentinelTest {
         assertTrue(UTIL_MODULE_GATE in MainKotlin.codeLines(UTIL_MODULE).map { it.value.trim() })
         val cache = MainKotlin.codeLines(LOCKER).joinToString("\n") { it.value }
             .substringAfter("class StaticLockerPBWCache(", "").substringBefore("\nabstract class LockerPBWCache")
-        val asked = cache.indexOf("if (!downloadGate.mayDownload(pbwUrl, appId, app.title)) {")
-        val fetched = cache.indexOf("pbwClient.get(pbwUrl) { attributes.put(PbwRequestApp, appId to app.title) }")
-        assertTrue(asked >= 0, "handleCacheMiss no longer asks the gate")
-        assertTrue(asked < fetched, "handleCacheMiss downloads before asking the gate, or not through pbwClient")
+        val asked = cache.indexOf("if (!downloadGate.mayDownload(pbwUrl, appId, title)) {")
+        val fetched = cache.indexOf("pbwClient.prepareGet(pbwUrl) { attributes.put(PbwRequestApp, appId to title) }")
+        assertTrue(asked >= 0, "the download no longer asks the gate")
+        assertTrue(asked < fetched, "the download fetches before asking the gate, or not through pbwClient")
         assertTrue(PBW_CLIENT in cache, "pbwClient no longer asks the gate at each redirect")
-        assertEquals(1, Regex("""\.get\(""").findAll(cache).count(), "StaticLockerPBWCache downloads by another call")
+        assertEquals(1, Regex("""\.(get|prepareGet)\(""").findAll(cache).count(), "StaticLockerPBWCache downloads by another call")
     }
 
     @Test

@@ -1,6 +1,8 @@
 package coredevices.pebble
 
 import android.content.Context
+import com.anopticlabs.gravel.install.AndroidIncomingFileReader
+import com.anopticlabs.gravel.install.IncomingFileReader
 import com.anopticlabs.gravel.weather.AndroidLocationAccess
 import com.anopticlabs.gravel.weather.LocationAccess
 import io.rebble.libpebblecommon.connection.AppContext
@@ -16,4 +18,5 @@ actual val platformWatchModule: Module = module {
     single<Platform> { Platform.Android }
     singleOf(::PebbleAndroidDelegate)
     single<LocationAccess> { AndroidLocationAccess(get(), get()) }
+    single<IncomingFileReader> { AndroidIncomingFileReader(get()) }
 }

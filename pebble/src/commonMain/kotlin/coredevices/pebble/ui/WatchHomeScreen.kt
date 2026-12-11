@@ -102,11 +102,15 @@ import coreapp.pebble.generated.resources.notebook
 import coreapp.pebble.generated.resources.notifications
 import coreapp.pebble.generated.resources.settings
 import coreapp.util.generated.resources.back
+import com.anopticlabs.gravel.install.armedAfterDelay
+import com.anopticlabs.gravel.install.HandedFileDialogs
+import com.anopticlabs.gravel.install.SideloadInstaller
 import com.anopticlabs.gravel.ui.rememberNotebookTab
 import coredevices.libindex.LibIndex
 import coredevices.libindex.device.InterviewedIndexDevice
 import coredevices.libindex.device.KnownIndexDevice
 import coredevices.pebble.PebbleDeepLinkHandler
+import coredevices.pebble.PendingFirmwareSideload
 import coredevices.pebble.Platform
 import coredevices.pebble.rememberLibPebble
 import coredevices.ui.M3Dialog
@@ -340,32 +344,16 @@ fun WatchHomeScreen(
             }
         }
         val deepLinkHandler: PebbleDeepLinkHandler = koinInject()
-        val pendingFirmwareSideload by deepLinkHandler.pendingFirmwareSideload.collectAsState()
-        pendingFirmwareSideload?.let { pending ->
-            AlertDialog(
-                onDismissRequest = deepLinkHandler::dismissPendingFirmwareSideload,
-                title = { Text("Sideload firmware?") },
-                text = {
-                    Text(
-                        "Install ${pending.fileName} on every connected watch? Only install " +
-                                "firmware from sources you trust."
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = deepLinkHandler::confirmPendingFirmwareSideload) {
-                        Text("Install")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = deepLinkHandler::dismissPendingFirmwareSideload) {
-                        Text("Cancel")
-                    }
-                },
-            )
-        }
+        val sideloadInstaller: SideloadInstaller = koinInject()
+        HandedFileDialogs(deepLinkHandler, sideloadInstaller)
         LaunchedEffect(Unit) {
             scope.launch {
                 deepLinkHandler.snackBarMessages.collect { message ->
+                    snackbarHostState.showSnackbar(scope, message)
+                }
+            }
+            scope.launch {
+                sideloadInstaller.messages.collect { message ->
                     snackbarHostState.showSnackbar(scope, message)
                 }
             }
@@ -834,6 +822,31 @@ enum class WatchHomeNavTab(
             return listOfNotNull(Notifications.takeIf { it !in bar }, Health.takeIf { healthEnabled && it !in bar })
         }
     }
+}
+
+/** Gravel: upstream's firmware question as its own composable; Install waits for [armedAfterDelay]. */
+@Composable
+fun FirmwareSideloadDialog(pending: PendingFirmwareSideload, onInstall: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Sideload firmware?") },
+        text = {
+            Text(
+                "Install ${pending.fileName} on every connected watch? Only install " +
+                        "firmware from sources you trust."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onInstall, enabled = armedAfterDelay(pending)) {
+                Text("Install")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text("Cancel")
+            }
+        },
+    )
 }
 
 /** Gravel: a screen's title in the top bar, which ends in "..." when wider than the bar leaves it. */

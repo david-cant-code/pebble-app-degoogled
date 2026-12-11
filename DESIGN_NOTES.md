@@ -358,10 +358,10 @@ refresh reads the row:
 - Configure Appstore Sources refreshes only the stores whose row is on.
 - An app's file download asks `RebbleStoreDownloadGate`, the
   `PbwDownloadGate` that `utilModule` binds, at the link and at each
-  redirect (`StaticLockerPBWCache.handleCacheMiss`,
-  `askGateOnEveryHop`), and a file on Rebble's servers or Google's
-  storage is refused. Where the app binds no gate, libpebble3's
-  `UnboundPbwDownloadGate` refuses Google's storage.
+  redirect (`StaticLockerPBWCache.download`, `askGateOnEveryHop`),
+  and a file on Rebble's servers or Google's storage is refused. Where
+  the app binds no gate, libpebble3's `UnboundPbwDownloadGate` refuses
+  Google's storage.
 - The image loader refuses pictures from Rebble's servers or Google's
   storage: `RebbleImageGate` at the first address, cached pictures
   included, and `refuseRebblePictureHops` on its network client at each
@@ -390,8 +390,10 @@ and app files on Rebble's servers or Google's storage are refused while
 the built-in store is off. Store searches go to Algolia for each
 built-in store that is on (App store search, below).
 
-`RebbleStoreSentinelTest` reads the tracked source for the wiring,
-including `handleCacheMiss`'s ask, which no test runs. On the host,
+`RebbleStoreSentinelTest` reads the tracked source for the wiring.
+`StoreDownloadTest` runs both asks of the PBW download (its own and
+the request's) and checks that a refused download sends no request;
+`handleCacheMiss`'s locker lookup before them is not run. On the host,
 `RebbleStoreTest` runs the switch, the reset's guard and the store
 client's check, `RebbleStoreClientTest` that check and the search
 decision inside `AppstoreService`, `StoreRefreshTest` the refresh,
@@ -2627,6 +2629,49 @@ updated (sources in `AppLinkVerificationTest`). GitHub sign-in is off
 in Gravel, so the intent filter is gone, and that test fails if an
 auto-verified claim comes back in a tracked manifest.
 `PebbleDeepLinkHandler.handleGithubAuth` stays as upstream has it.
+
+## Files and links from other apps
+
+`MainActivity` is exported. Its intent filters name two schemes,
+`pebble:` links and `content:` files, and `IncomingLinkSchemesTest`
+holds that list. An app can still name `MainActivity` directly with any
+link; the handlers, not the filters, decide what is acted on. Upstream's
+`pebblejs:` filter and the handler branch that passed such a link's data
+to a running watchapp's phone-side script are gone; the watchapp
+settings screen reads that link inside its own WebView
+(`WatchappSettingsScreen`). The `voiceapp:` filter, used only by the
+unplugged experimental module, is gone too, and `MainActivity` no longer
+routes links whose host is `oauth` to `OAuthRedirectHandler`, which
+stays in the tree with `AndroidOAuthLauncher`.
+
+`MainActivity` clears its intent at the end of `onCreate` and of
+`onNewIntent`, whichever path ran, because the navigation library reads
+the activity's intent (MainActivity cites the source). A link or a
+firmware notification tap that Android replays when Gravel is reopened
+from Recents is not handled again; a Notebook notification tap already
+was not. `IncomingLinkClearTest` (on a device) covers the clearing and a
+link started with the flag Android sets when it reopens Gravel from
+Recents; `IncomingLinkClearSentinelTest` checks as text the clearing and
+that the Recents check comes before the link handlers.
+
+`IncomingFiles` reads only other apps' `content:` links, refusing
+`file:` links and Gravel's own providers, and copies each file off the
+main thread to a file of its own within 60 seconds, refusing one over 32
+MiB. `SideloadInstaller` then takes an app file through its install
+steps (what it is, which access to give it and, when the file names
+companions or classic PebbleKit is on, which phone apps can reach it)
+and a language pack through one; firmware keeps upstream's question,
+asked about the firmware file that arrived last. Once a file's steps or
+question are ready, Gravel opens the Devices tab, where they show.
+`Locker.sideloadApp` refuses a file that claims a built-in
+watch app's id (`BUILT_IN_WATCH_APP_IDS`: upstream's list plus eight
+firmware processes it lacks), whose binaries name another app, whose
+phone-side code is over 8 MiB, or whose appinfo.json or a manifest.json
+is over 1 MiB. A store app the watch asks for gets all of these checks
+but the built-in id one when it is sent (`AppFetchProvider`), and its
+appinfo.json must name the app the watch asked for. The app and
+firmware readers (`disk.pbw.DiskUtil`, `disk.pbz.DiskUtil`) both check
+a file's archive structure before opening it.
 
 ## App store search
 

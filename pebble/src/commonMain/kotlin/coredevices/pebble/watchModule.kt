@@ -1,6 +1,10 @@
 package coredevices.pebble
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.install.IncomingFileStore
+import com.anopticlabs.gravel.install.IncomingFiles
+import com.anopticlabs.gravel.install.LibPebbleSideloadTarget
+import com.anopticlabs.gravel.install.SideloadInstaller
 import com.anopticlabs.gravel.firmware.PebbleOsChangelogListSource
 import com.anopticlabs.gravel.pkjs.UnreportedNetworkDenyEnforcement
 import com.anopticlabs.gravel.places.BuiltInPlaces
@@ -91,6 +95,7 @@ import io.rebble.libpebblecommon.connection.WebServices
 import io.rebble.libpebblecommon.js.InjectedPKJSHttpInterceptors
 import io.rebble.libpebblecommon.locker.getLockerPBWCacheDirectory
 import io.rebble.libpebblecommon.util.SystemGeolocation
+import io.rebble.libpebblecommon.util.getTempFilePath
 import io.rebble.libpebblecommon.voice.TranscriptionProvider
 import io.rebble.libpebblecommon.web.LockerEntry
 import kotlinx.coroutines.GlobalScope
@@ -203,7 +208,11 @@ val watchModule = module {
     } bind LibPebbleLockerProxy::class
     single<BootConfigProvider> { NoBootConfig }
     factoryOf(::RealPebbleWebServices) binds arrayOf(WebServices::class, PebbleWebServices::class)
-    singleOf(::RealPebbleDeepLinkHandler) bind PebbleDeepLinkHandler::class
+    // Gravel: built by hand, so the handler's clock keeps its default.
+    single { RealPebbleDeepLinkHandler(get(), get(), get(), get(), get(), get()) } bind PebbleDeepLinkHandler::class
+    single { IncomingFileStore(getTempFilePath(get(), "incoming-files")) }
+    singleOf(::IncomingFiles)
+    single { SideloadInstaller(LibPebbleSideloadTarget(get()), GlobalScope) }
     factory {
         PebbleHttpClient(pebbleAccount = get(), httpClient = get(), libPebble = lazy { get() })
     } bind PebbleBootConfigService::class

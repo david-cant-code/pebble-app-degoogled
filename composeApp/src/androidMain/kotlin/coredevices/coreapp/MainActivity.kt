@@ -21,7 +21,6 @@ import coredevices.coreapp.ui.navigation.CoreDeepLinkHandler
 import coredevices.pebble.PebbleAndroidDelegate
 import coredevices.pebble.PebbleAppDelegate
 import coredevices.pebble.PebbleDeepLinkHandler
-import coredevices.util.OAuthRedirectHandler
 import io.rebble.libpebblecommon.connection.LibPebble
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,7 +35,6 @@ class MainActivity : ComponentActivity() {
     private val themeProvider: ThemeProvider by inject()
     private val pebbleAppDelegate: PebbleAppDelegate by inject()
     private val coreDeepLinkHandler: CoreDeepLinkHandler by inject()
-    private val oAuthRedirectHandler: OAuthRedirectHandler by inject()
     private val experimentalDevices: ExperimentalDevices by inject()
     private val pebbleBackgroundManager: PebbleBackgroundManager by inject()
     private val libPebble: LibPebble by inject()
@@ -66,12 +64,16 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleIntent(intent)
         }
+        // Gravel: the navigation library reads the activity's intent when a graph is set on an empty back stack before it
+        // has handled a deep link, and in navigateUp (navigation-runtime 2.9.7, NavControllerImpl.onGraphCreated,
+        // NavController.checkDeepLinkHandled and navigateUp). Clear it before the nav host first composes.
+        setIntent(null)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
         handleIntent(intent)
+        setIntent(null)
     }
 
     private fun handleIntent(intent: Intent) {
@@ -83,7 +85,6 @@ class MainActivity : ComponentActivity() {
                 launchedFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0,
             )
         ) {
-            setIntent(null)
             return
         }
         firmwarePickerRouteForNotification(
@@ -94,19 +95,20 @@ class MainActivity : ComponentActivity() {
             },
         )?.let { route ->
             coreDeepLinkHandler.navigateTo(route)
-            setIntent(null)
             return
         }
         val uri = intent.data?.toKmpUriOrNull()
-        if (!oAuthRedirectHandler.handleOAuthRedirect(uri)) {
-            logger.d { "handleIntent uri = ${linkForLog(uri?.toString())}" }
-            uri?.let {
-                pebbleDeepLinkHandler.handle(it)
-                coreDeepLinkHandler.handle(it)
-                experimentalDevices.handleDeepLink(it)
-            }
-            setIntent(null)
+        logger.d { "handleIntent uri = ${linkForLog(uri?.toString())}" }
+        uri ?: return
+        // Gravel: a relaunch from Recents of a task with no live activity replays the task's saved intent with this flag
+        // (android16-release, ActivityTaskSupervisor.startActivityFromRecents); its link is not handled again.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
+            logger.d { "handleIntent: not handling a link reopened from Recents" }
+            return
         }
+        pebbleDeepLinkHandler.handle(uri)
+        coreDeepLinkHandler.handle(uri)
+        experimentalDevices.handleDeepLink(uri)
     }
 
     override fun onResume() {

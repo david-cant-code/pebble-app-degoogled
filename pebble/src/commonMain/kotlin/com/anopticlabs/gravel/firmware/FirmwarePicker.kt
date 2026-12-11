@@ -94,8 +94,7 @@ internal fun newFirmwareNotificationToken(): String = Uuid.random().toHexString(
 /**
  * The picker a notification tap opens: only for this process's token, a
  * connected Core watch, and a launch that is not a relaunch from Recents
- * (which replays the notification's intent). Otherwise null, and the intent is
- * handled as a link.
+ * (which replays the notification's intent). Otherwise null.
  */
 fun firmwarePickerRouteForNotification(
     readExtra: (String) -> String?,

@@ -88,7 +88,8 @@ De-google work is completed, all telemetry is removed. What remains is polish an
     under Watch App Permissions stops that code from running. With an
     older WebView, that code does not run (see `KNOWN_ISSUES.md`).
   - The app's other exported Android interfaces are authorization-gated or
-    removed.
+    removed, apart from the main screen, which takes links and files from
+    any app (`DESIGN_NOTES.md`, Files and links from other apps).
   - Plain-HTTP (cleartext) traffic is blocked app-wide.
 - **Firmware updates without device reporting.** Core watch firmware
   updates come from the official

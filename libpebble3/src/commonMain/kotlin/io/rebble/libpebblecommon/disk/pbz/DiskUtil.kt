@@ -1,5 +1,8 @@
 package io.rebble.libpebblecommon.disk.pbz
 
+import com.anopticlabs.gravel.locker.checkPbwArchive
+import io.rebble.libpebblecommon.disk.pbw.MAX_MANIFEST_BYTES
+import io.rebble.libpebblecommon.disk.pbw.readAtMost
 import io.rebble.libpebblecommon.metadata.pbz.manifest.PbzManifest
 import io.rebble.libpebblecommon.metadata.pbz.manifest.PbzManifestWrapper
 import kotlinx.io.IOException
@@ -21,7 +24,11 @@ object DiskUtil {
         isLenient = true
     }
 
-    private fun openZip(path: Path) = FileSystem.SYSTEM.openZip(path.toString().toPath())
+    // Gravel: the archive's table of contents is checked before okio indexes it.
+    private fun openZip(path: Path): FileSystem {
+        checkPbwArchive(path)
+        return FileSystem.SYSTEM.openZip(path.toString().toPath())
+    }
 
     private fun FileSystem.loadManifestFrom(dir: String): PbzManifest? {
         val manifestPath = dir.toPath().resolve(MANIFEST_FILENAME)
@@ -33,7 +40,8 @@ object DiskUtil {
         } catch (e: IOException) {
             return null
         }.buffered()
-        return source.use {pbzJson.decodeFromString(it.readString())}
+        // Gravel: capped, since a small archive can expand far past its own size.
+        return source.use { pbzJson.decodeFromString(it.readAtMost(MAX_MANIFEST_BYTES, MANIFEST_FILENAME)) }
     }
 
     fun requirePbzManifests(pbzPath: Path): List<PbzManifestWrapper> {

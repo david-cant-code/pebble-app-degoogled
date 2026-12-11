@@ -340,8 +340,8 @@ private fun fakePebbleModule(appContext: AppContext) = module {
         override val pendingFirmwareSideload: StateFlow<PendingFirmwareSideload?> =
             MutableStateFlow(null)
         override fun consumeRequestIndexCompanion() {}
-        override fun confirmPendingFirmwareSideload() {}
-        override fun dismissPendingFirmwareSideload() {}
+        override fun confirmPendingFirmwareSideload(shown: PendingFirmwareSideload) {}
+        override fun dismissPendingFirmwareSideload(shown: PendingFirmwareSideload) {}
         override fun sideloadFirmware(file: Path) {}
         override fun showMessage(message: String) {}
         override fun handle(uri: Uri?): Boolean = true

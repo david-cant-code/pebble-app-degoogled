@@ -202,11 +202,13 @@ fun WatchappPermissionsScreen(nav: NavBarNav, topBarParams: TopBarParams) {
                 DescribedToggle(
                     label = "Classic PebbleKit",
                     description = "For apps made for the original Pebble phone app. While this " +
-                        "is on, any app on your phone can receive what any watchapp or " +
-                        "watchface sends from the watch, can send messages to them, and can " +
-                        "start or stop watchapps; watchapps that name a PebbleKit 2 companion " +
-                        "use PebbleKit 2 instead. Off by default; turn it on if a companion " +
-                        "app of yours stops receiving watch data.",
+                        "is on, any app on your phone can start or stop watchapps and " +
+                        "watchfaces, can see whether a watch is connected and its firmware " +
+                        "version, and can receive what any watchapp or watchface sends " +
+                        "from the watch and send messages to them; watchapps that name a " +
+                        "PebbleKit 2 companion use PebbleKit 2 for those messages instead. " +
+                        "Off by default; turn it on if a companion app of yours stops " +
+                        "receiving watch data.",
                     checked = watchConfig.classicPebbleKitEnabled,
                     onCheckedChange = { enabled ->
                         updateWatchConfig { it.copy(classicPebbleKitEnabled = enabled) }
@@ -284,7 +286,9 @@ private const val CLASSIC_PEBBLEKIT_INFO =
         "classic PebbleKit session when it runs on the watch. That includes watchfaces " +
         "that only run code inside Gravel and apps with no companion at all. While classic " +
         "PebbleKit is on, whatever those apps send from the watch can be received by any " +
-        "app on your phone, and any app can send messages to them.\n\n" +
+        "app on your phone, and any app can send messages to them. It also lets any app on " +
+        "your phone start or stop watchapps and watchfaces, including ones with a PebbleKit 2 " +
+        "companion, and see whether a watch is connected and its firmware version.\n\n" +
         "It is off by default for that reason. Turn it on if you use a companion app made " +
         "for the original Pebble app; such an app stops receiving watch data while this is " +
         "off. Notifications, replies and dictation do not use PebbleKit and work either way."
@@ -394,7 +398,7 @@ fun WatchappPermissionControls(uuid: Uuid, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(bottom = 4.dp),
         )
         Text(
-            "If this app runs code inside Gravel (many watchfaces do, to fetch weather), " +
+            "If this app runs code inside Gravel (some watchfaces and apps do, to fetch things like weather), " +
                 "these control what that code can reach. They do not cover a separate " +
                 "companion app on your phone, which uses its own Android permissions. " +
                 "Turning internet off can stop features that need it, such as third-party " +
@@ -464,13 +468,7 @@ private fun WatchappPermissionSelector(
     // Resolved by the permission resolver, which owns the type-to-config-field
     // mapping, so this label cannot drift from what FollowGlobal actually grants.
     val globalAllowed by libPebble.globalDefault(type).collectAsState(false)
-    // The "Default" option names what it currently resolves to, so the choice is honest
-    // about the effect (e.g. "Default (Off)") rather than hiding it behind a word.
-    val options = listOf(
-        PermissionSetting.FollowGlobal to "Default (${if (globalAllowed) "On" else "Off"})",
-        PermissionSetting.Allow to "Allow",
-        PermissionSetting.Deny to "Deny",
-    )
+    val options = permissionOptions(globalAllowed)
     Text(label, style = MaterialTheme.typography.bodyLarge)
     Spacer(Modifier.height(4.dp))
     val pickedIndex = options.indexOfFirst { it.first == setting }
@@ -478,6 +476,13 @@ private fun WatchappPermissionSelector(
         scope.launch { libPebble.setWatchappPermission(uuid, type, options[index].first) }
     }
 }
+
+/** A permission's three settings with their labels; "Default" names what it currently resolves to, e.g. "Default (Off)". */
+internal fun permissionOptions(globalAllowed: Boolean): List<Pair<PermissionSetting, String>> = listOf(
+    PermissionSetting.FollowGlobal to "Default (${if (globalAllowed) "On" else "Off"})",
+    PermissionSetting.Allow to "Allow",
+    PermissionSetting.Deny to "Deny",
+)
 
 /**
  * A permission's choices as one row of segmented buttons or, when a label would not fit its

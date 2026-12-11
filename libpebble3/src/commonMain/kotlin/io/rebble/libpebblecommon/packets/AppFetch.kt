@@ -78,7 +78,9 @@ enum class AppFetchResponseStatus(val value: UByte) {
     /**
      * Sent when there is generic data sending error (such as failure to read the local pbw file)
      */
-    NO_DATA(0x01u),
+    // Gravel: PebbleOS reads 0x04 as no data and 0x01 as starting (main, pebble/services/app_fetch_endpoint/service.c,
+    // prv_handle_app_fetch_install_response).
+    NO_DATA(0x04u),
 }
 
 

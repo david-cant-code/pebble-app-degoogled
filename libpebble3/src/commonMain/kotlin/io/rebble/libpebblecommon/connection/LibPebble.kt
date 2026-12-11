@@ -40,6 +40,7 @@ import io.rebble.libpebblecommon.database.entity.MuteState
 import io.rebble.libpebblecommon.database.entity.NotificationEntity
 import io.rebble.libpebblecommon.database.entity.NotificationRuleEntity
 import io.rebble.libpebblecommon.database.entity.OverlayDataEntity
+import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.database.entity.TimelineNotification
 import io.rebble.libpebblecommon.database.entity.TimelinePin
 import io.rebble.libpebblecommon.di.LibPebbleCoroutineScope
@@ -53,6 +54,7 @@ import io.rebble.libpebblecommon.locker.AppBasicProperties
 import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.Locker
 import io.rebble.libpebblecommon.locker.LockerWrapper
+import io.rebble.libpebblecommon.locker.PermissionSetting
 import io.rebble.libpebblecommon.locker.WatchappPermissions
 import io.rebble.libpebblecommon.metadata.WatchHardwarePlatform
 import io.rebble.libpebblecommon.notification.NotificationApi
@@ -313,6 +315,15 @@ interface LockerApi {
      * @return true if the app was successfully synced and launched on all connected watches.
      */
     suspend fun sideloadApp(pbwPath: Path): Boolean
+
+    /**
+     * Gravel: [sideloadApp] that also stores [permissions] for the app; capabilities missing from [permissions] keep
+     * what they have.
+     */
+    suspend fun sideloadAppWithPermissions(
+        pbwPath: Path,
+        permissions: Map<LockerAppPermissionType, PermissionSetting>,
+    ): Boolean
     fun getAllLockerBasicInfo(): Flow<List<AppBasicProperties>>
     fun getAllLockerUuids(): Flow<List<Uuid>>
     fun getLocker(type: AppType, searchQuery: String?, limit: Int): Flow<List<LockerWrapper>>

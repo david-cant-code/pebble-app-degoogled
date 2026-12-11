@@ -98,8 +98,10 @@ registered, and the basalt provider is disabled; a session running when
 the toggle goes off relays nothing from then on, though its SEND, ACK and
 NACK receivers stay registered until its restart (`DESIGN_NOTES.md`,
 "PebbleKit exposure toggles"). The rest of this entry describes the
-surface while the toggle is on, for every non-system watchapp that
-declares no PebbleKit 2 companion, JS-only watchfaces included.
+surface while the toggle is on: the START and STOP receivers start and
+stop watchapps whatever companions they declare, and the rest of the
+surface serves every non-system watchapp that declares no PebbleKit 2
+companion, JS-only watchfaces included.
 
 Classic PebbleKit's cross-app surface is broadcasts, and a
 `BroadcastReceiver` is given no caller identity at all: `onReceive` sees the
@@ -173,6 +175,24 @@ the acceptance covers only installs where the user turned classic on. This
 entry leaves the file if the provider ever grows a column beyond
 connection state and firmware version, at which point it gets the registry
 gate regardless of the compatibility cost.
+
+## A watchapp's file decides which phone apps are its companions
+
+**Status: open; confirming each companion is planned for its own branch.**
+
+A watchapp's file can name phone apps as its PebbleKit 2 companions. While
+PebbleKit 2 is on, which it is by default, those apps can exchange data with
+the watchapp, start and stop it, and add and remove its timeline pins; they
+also see which watchface or app is running and the watch's model and
+firmware, and get the watch's serial with what the watchapp sends (see
+"PebbleKit 2 companions receive the watch's real serial"). When the file
+comes from another app or from the Apps tab's Sideload App button, the last
+install step names those apps (the first ten, then a count) and asks you to
+confirm you understand, for all of them at once: you cannot keep the
+watchapp and refuse one of its companions. Installs from an app store,
+through Dev Connection, or of Gravel's own Notebook watch app show no such
+step. Closing this needs a confirmation for each named companion on every
+install path, which Gravel remembers.
 
 ## PebbleKit 2 companions receive the watch's real serial
 
@@ -677,16 +697,47 @@ commit-addressed form, so the digest is the whole fix there), so it is
 deferred as its own change. This entry leaves the file when the catalog
 carries verified digests.
 
-## Opening a language pack file installs it without asking
+## An app that never lets its files be read can stop Gravel opening files
 
-**Status: deferred; upstream behavior, to be changed on its own branch.**
+**Status: accepted; it ends when that app lets go or Gravel restarts.**
 
-Gravel opens `.pbl` files that other apps hand to it, and upstream's handler
-sends the pack to the connected watch as soon as the file is opened, with no
-confirmation in the app. Firmware files (`.pbz`) ask first. Packs carry no
-digest (see "Language pack downloads are not digest-pinned"). The fix is a
-confirmation step like the firmware one. This entry leaves the file when
-opening a pack asks before installing.
+Gravel reads at most four files from other apps at a time. An app that
+hands Gravel files and never lets them be opened or read, or whose files
+you pick with the Apps tab's Sideload App button and that never delivers
+their contents, can take all four and stop Gravel from opening files that
+other apps hand it or that you pick with Sideload App; such files then end
+with an error. An app whose files you pick and that never lets them be
+opened can stop the file pickers of Sideload App, Export logs and Debug
+Firmware Update: a file picked with Sideload App ends with "Couldn't open
+this file." if you stay on the screen you picked it from, and an
+attachment or firmware file is left out without a message. An Export logs
+attachment that opens but never delivers its contents keeps the export
+from finishing, and a file picked on Debug Firmware Update that does the
+same freezes Gravel if you stay on that screen. All of this lasts until
+that app lets go or Gravel restarts.
+
+## Watchapp files over 32 MiB cannot be installed from a store or a file
+
+**Status: accepted; the store apps measured are far smaller.**
+
+A watchapp downloaded from an app store is refused once the download passes
+32 MiB, with the error "Error fetching pbw: the file is too large". A file
+another app hands to Gravel, or one picked with the Apps tab's Sideload App
+button, has the same limit and is refused with "This file is too large to
+install."; Dev Connection installs have no such limit. The largest file in a
+sample of 767 store apps with phone-side code was about 1.4 MiB;
+apps without phone-side code were not measured.
+
+## Store apps skip the built-in app id check
+
+**Status: accepted.**
+
+When the watch asks for a store app, Gravel checks the file (its binaries,
+phone-side code and metadata sizes, and that it is the app the watch asked
+for) but does not refuse it for claiming one of the watch's built-in app
+ids, as it does for a file installed from the phone. Such a store app would
+reach the watch; what the watch then does with it is not known. Adding the
+built-in id check at the hand-off to the watch would close this.
 
 ## Some requests reach Rebble's servers on Google Cloud while the Rebble App Store is off
 

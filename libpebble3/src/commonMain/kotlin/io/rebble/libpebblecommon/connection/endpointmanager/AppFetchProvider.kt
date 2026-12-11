@@ -20,8 +20,11 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.launch
+import kotlinx.io.IOException
+import com.anopticlabs.gravel.locker.gravelRefusal
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.roundToInt
+import kotlin.uuid.Uuid
 
 class AppFetchProvider(
     private val pbwCache: LockerPBWCache,
@@ -54,12 +57,16 @@ class AppFetchProvider(
                         // Remove PKJS cached file, so we get an updated version if there is one
                         pbwCache.clearPKJSFileForApp(uuid)
                         try {
-                            sendApp(app, appId, watchType)
+                            sendApp(app, uuid, appId, watchType)
                         } catch (e: IllegalArgumentException) {
                             logger.e(e) { "App install failed: ${e.message}" }
                         } catch (e: PutBytesService.PutBytesException) {
                             logger.e(e) { "App install failed: ${e.message}" }
                         } catch (e: IllegalStateException) {
+                            logger.e(e) { "App install failed: ${e.message}" }
+                        } catch (e: IOException) {
+                            // Gravel: caught so a file that fails to read while it is sent does not reach
+                            // WatchManager's connection exception handler, which ends the connection.
                             logger.e(e) { "App install failed: ${e.message}" }
                         }
                     }
@@ -68,9 +75,32 @@ class AppFetchProvider(
         }
     }
 
-    private suspend fun sendApp(app: PbwApp, appId: UInt, watchType: WatchType) {
-        val variant = app.bestVariantFor(watchType) ?: run {
-            logger.e { "No compatible build in pbw for $watchType (targetPlatforms=${app.info.targetPlatforms})" }
+    private suspend fun sendApp(app: PbwApp, requested: Uuid, appId: UInt, watchType: WatchType) {
+        // Gravel: a cached file must pass Gravel's file checks and be the app the watch asked for.
+        val refusal = app.gravelRefusal()
+        val isRequested = runCatching { Uuid.parse(app.info.uuid) == requested }.getOrDefault(false)
+        if (refusal != null || !isRequested) {
+            logger.w { "Refusing the pbw for $requested: ${refusal ?: "its appinfo names another app"}" }
+            appFetchService.sendResponse(AppFetchResponseStatus.NO_DATA)
+            return
+        }
+        // Gravel: a manifest that cannot be read (over its cap, damaged, or not a manifest) ends the search for a
+        // build, so the watch gets NO_DATA. The log names the kind of failure only: the exception's message can
+        // quote the file.
+        val variant = try {
+            app.bestVariantFor(watchType)
+        } catch (e: Exception) {
+            val kind = when (e) {
+                is IllegalStateException -> "over its size cap"
+                is IOException -> "damaged"
+                is IllegalArgumentException -> "not a manifest"
+                else -> "unreadable"
+            }
+            logger.w { "Couldn't read a manifest in the pbw: $kind" }
+            null
+        } ?: run {
+            val platforms = runCatching { app.info.targetPlatforms }.getOrNull()
+            logger.e { "No compatible build in pbw for $watchType (targetPlatforms=$platforms)" }
             appFetchService.sendResponse(AppFetchResponseStatus.NO_DATA)
             return
         }
