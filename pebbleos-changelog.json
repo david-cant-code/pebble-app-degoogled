@@ -1,8 +1,9 @@
 {
   "schema": 1,
   "source": "https://ndocs.repebble.com/pebbleos-changelog",
-  "checkedAt": "2026-12-07T23:52:54Z",
+  "checkedAt": "2026-12-11T11:12:10Z",
   "versions": [
+    "4.48.1",
     "4.47.1",
     "4.44.3",
     "4.41.1",
