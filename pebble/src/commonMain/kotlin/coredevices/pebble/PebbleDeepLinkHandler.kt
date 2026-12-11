@@ -23,7 +23,6 @@ import coredevices.pebble.ui.NavBarRoute
 import coredevices.pebble.ui.PebbleNavBarRoutes
 import io.rebble.libpebblecommon.connection.AppContext
 import io.rebble.libpebblecommon.connection.ConnectedPebble
-import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -149,20 +148,6 @@ class RealPebbleDeepLinkHandler(
 
                     else -> false
                 }
-            }
-
-            uri.scheme == "pebblejs" && uri.host?.startsWith("close") == true -> {
-                val data = uri.encodedFragment ?: return false
-                libPebble.watches.value
-                    .filterIsInstance<ConnectedPebbleDevice>()
-                    .firstOrNull { it.currentPKJSSession.value != null }
-                    ?.currentPKJSSession
-                    ?.value
-                    ?.triggerOnWebviewClosed(data) ?: run {
-                        logger.w { "No PKJS session found, cannot handle webview close" }
-                        return false
-                    }
-                true
             }
 
             // Gravel: files come only from other apps' content links, copied off the main thread (IncomingFiles).
