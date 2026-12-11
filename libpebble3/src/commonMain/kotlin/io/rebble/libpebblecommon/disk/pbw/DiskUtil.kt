@@ -99,7 +99,7 @@ object DiskUtil {
 /** Gravel: the largest appinfo.json read from a PBW. */
 const val MAX_APPINFO_BYTES = 1024L * 1024
 
-/** Gravel: the largest manifest.json read from a PBW. */
+/** Gravel: the largest manifest.json read from a PBW or a firmware file. */
 const val MAX_MANIFEST_BYTES = 1024L * 1024
 
 /** Gravel: a file in a PBW is over the cap it is read with. */
