@@ -48,21 +48,8 @@ jobs:
           persist-credentials: false
           ref: firmware-list
           path: list
-      - name: Fetch the changelog
-        id: fetch
-        run: |
-          status=$(curl -sS --compressed --max-time 60 --max-filesize 5M -o page.json -w '%{http_code}' \
-            -A 'Gravel-changelog-list (+https://github.com/david-cant-code/pebble-app-degoogled)' \
-            -H 'content-type: application/json' \
-            -X POST 'https://ndocs.repebble.com/api/v3/loadPageChunk' \
-            -d '{"pageId":"25efbb55-ea84-801d-a04b-fcf73c9346e1","limit":100,"cursor":{"stack":[]},"chunkNumber":0,"verticalColumns":false}') || true
-          echo "status=${status:-000}" >> "$GITHUB_OUTPUT"
-      - name: Update the list
-        env:
-          STATUS: ${{ steps.fetch.outputs.status }}
-        run: >-
-          python3 src/.github/changelog/pebbleos_changelog.py update --page page.json --status "$STATUS"
-          --list list/pebbleos-changelog.json --now "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      - name: Fetch the changelog and update the list
+        run: bash src/.github/changelog/fetch_and_update.sh list/pebbleos-changelog.json
       - name: Hand on a changed list
         id: changed
         run: |

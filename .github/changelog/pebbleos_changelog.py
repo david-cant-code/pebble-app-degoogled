@@ -1,17 +1,22 @@
 """Turns Core's public PebbleOS changelog page into the version list for the app.
 
-The workflow fetches the page once with Notion's loadPageChunk call and passes the saved response
-here. The page has EXPECTED_TABLES tables, and each of their rows names one version in a cell whose
-trimmed text is "PebbleOS vX.Y.Z", optionally with "/N" patch suffixes ("v4.19.1/2" is 4.19.1 and
-4.19.2) or a build suffix ("-core59"). Versions with a build suffix are skipped. A response without
-an empty cursor, with another number of tables, or with a row that is missing, lacks exactly one
-such cell or names a version part above MAX_VERSION_PART is refused.
+fetch_and_update.sh fetches the page with Notion's loadPageChunk call, one chunk per request, and
+runs `update` on the saved responses. `request` writes each request body, from the second chunk on
+with the cursor the previous response returned, and writes none once that response cannot be read,
+its cursor is empty or unexpected, or MAX_CHUNKS chunks have been fetched. The page has
+EXPECTED_TABLES tables, and each of their rows names one version in a cell whose trimmed text is
+"PebbleOS vX.Y.Z" (whitespace next to the dots allowed), optionally with "/N" patch suffixes
+("v4.19.1/2" is 4.19.1 and 4.19.2) or a build suffix ("-core59"). Versions with a build suffix are
+skipped. Responses over MAX_RESPONSE_BYTES or not in UTF-8, whose last cursor is not the empty one,
+in which a block differs between chunks, with another number of tables, or with a row that is
+missing, lacks exactly one such cell or names a version part above MAX_VERSION_PART are refused.
 
 `update` keeps the previous list when the fetch or parse fails, when more than MAX_REMOVED versions
 would disappear from it, or when the new list would be over MAX_LIST_BYTES. It then exits 0 with a
 warning while the last successful update is at most FAIL_AFTER old, and 1 otherwise. `publish`
 checks the list `update` produced again, against the list on the branch and the clock, and writes
-it. Messages name rows by position, so no text from the page reaches the run log.
+it. Messages name rows and chunks by position, and `request` prints nothing, so no text from the
+page reaches the run log.
 """
 
 import argparse
@@ -26,8 +31,17 @@ EXPECTED_TABLES = 2
 MIN_VERSIONS = 20
 MAX_REMOVED = 2
 FAIL_AFTER = timedelta(hours=36)
+PAGE_ID = "25efbb55-ea84-801d-a04b-fcf73c9346e1"
+CHUNK_LIMIT = 100
+MAX_CHUNKS = 4
+# Bounds on a cursor the workflow sends back to Core's server.
+MAX_CURSOR_FRAMES = 8
+MAX_CURSOR_INDEX = 9999
+# Saved responses are bounded again here: see the curl call in fetch_and_update.sh.
+MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-VERSION_CELL = re.compile(r"PebbleOS\s*v(\d+)\.(\d+)\.(\d+)((?:/\d+)*)(-[A-Za-z0-9]+)?")
+VERSION_CELL = re.compile(r"PebbleOS\s*v(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)((?:/\d+)*)(-[A-Za-z0-9]+)?")
 LISTED_VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 # The app reads version parts as 32-bit integers.
 MAX_VERSION_PART = 999_999_999
@@ -59,14 +73,72 @@ def _version_key(version):
     return tuple(int(part) for part in version.split("."))
 
 
+def _is_uuid(value):
+    return isinstance(value, str) and UUID.fullmatch(value) is not None
+
+
+def _is_cursor_frame(frame):
+    return (isinstance(frame, dict) and {"table", "id", "index"} <= set(frame) <= {"table", "id", "index", "spaceId"}
+            and frame["table"] == "block" and _is_uuid(frame["id"])
+            and type(frame["index"]) is int and 0 <= frame["index"] <= MAX_CURSOR_INDEX
+            and ("spaceId" not in frame or _is_uuid(frame["spaceId"])))
+
+
+def _load_response(path, number):
+    with open(path, "rb") as f:
+        data = f.read(MAX_RESPONSE_BYTES + 1)
+    if len(data) > MAX_RESPONSE_BYTES:
+        raise ParseError(f"response {number} is over {MAX_RESPONSE_BYTES} bytes")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ParseError(f"response {number} is not UTF-8")
+    return json.loads(text)
+
+
+def next_cursor(chunk):
+    """The cursor that requests the chunk after `chunk`, or None when the page has ended."""
+    cursor = chunk.get("cursor") if isinstance(chunk, dict) else None
+    if not isinstance(cursor, dict) or set(cursor) != {"stack"} or not isinstance(cursor["stack"], list):
+        raise ParseError("unexpected cursor")
+    stack = cursor["stack"]
+    if not stack:
+        return None
+    if not all(isinstance(level, list) and level for level in stack):
+        raise ParseError("unexpected cursor")
+    frames = [frame for level in stack for frame in level]
+    if len(frames) > MAX_CURSOR_FRAMES or not all(map(_is_cursor_frame, frames)):
+        raise ParseError("unexpected cursor")
+    return {"stack": stack}
+
+
+def request_body(chunk_number, cursor):
+    return {"pageId": PAGE_ID, "limit": CHUNK_LIMIT, "cursor": cursor, "chunkNumber": chunk_number,
+            "verticalColumns": False}
+
+
+def merge_chunks(chunks):
+    """One response with every chunk's blocks and the last chunk's cursor."""
+    blocks = {}
+    for number, chunk in enumerate(chunks, 1):
+        try:
+            chunk_blocks = chunk["recordMap"]["block"]
+        except (KeyError, TypeError):
+            raise ParseError(f"no recordMap.block in response {number}")
+        for block_id, entry in chunk_blocks.items():
+            earlier = blocks.setdefault(block_id, entry)
+            if json.dumps(earlier, sort_keys=True) != json.dumps(entry, sort_keys=True):
+                raise ParseError(f"a block in response {number} differs from an earlier response")
+    return {"cursor": chunks[-1].get("cursor"), "recordMap": {"block": blocks}}
+
+
 def parse_versions(page):
     """The main-line versions the page's tables name, newest first."""
     try:
         blocks = page["recordMap"]["block"]
     except (KeyError, TypeError):
         raise ParseError("no recordMap.block in the response")
-    cursor = page.get("cursor")
-    if not isinstance(cursor, dict) or cursor.get("stack"):
+    if page.get("cursor") != {"stack": []}:
         raise ParseError("the response has no cursor or is incomplete")
     tables = [t for t in map(_record, blocks.values()) if t.get("type") == "table"]
     if len(tables) != EXPECTED_TABLES:
@@ -150,14 +222,35 @@ def _write_list(list_path, listed):
         f.write(_list_text(listed))
 
 
-def run_update(page_path, status, list_path, now, out=sys.stdout):
+def run_request(chunk_number, after_path, body_path):
+    """Writes the body that requests chunk `chunk_number`: the first chunk when `after_path` is None.
+
+    Returns 0 without writing at the page's end or from MAX_CHUNKS on, and 1 without writing when the
+    response at `after_path` cannot be read or has an unexpected cursor.
+    """
+    if after_path is None:
+        cursor = {"stack": []}
+    elif chunk_number >= MAX_CHUNKS:
+        return 0
+    else:
+        try:
+            cursor = next_cursor(_load_response(after_path, chunk_number))
+        except (ParseError, ValueError, OSError, AttributeError, TypeError, KeyError, RecursionError, MemoryError):
+            return 1
+        if cursor is None:
+            return 0
+    with open(body_path, "w", encoding="utf-8") as f:
+        json.dump(request_body(chunk_number, cursor), f)
+    return 0
+
+
+def run_update(page_paths, status, list_path, now, out=sys.stdout):
     previous = _load_list(list_path)
     try:
         if status != "200":
             raise ParseError(f"HTTP {status}")
-        with open(page_path, encoding="utf-8") as f:
-            page = json.load(f)
-        versions = parse_versions(page)
+        chunks = [_load_response(path, number) for number, path in enumerate(page_paths, 1)]
+        versions = parse_versions(merge_chunks(chunks))
         removed = check_update(versions, previous)
         listed = {"schema": SCHEMA, "source": SOURCE, "checkedAt": now, "versions": versions}
         check_size(listed)
@@ -199,8 +292,12 @@ def run_publish(listed_json, list_path, now, out=sys.stdout):
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
+    request = commands.add_parser("request", help="writes the body of the next loadPageChunk request")
+    request.add_argument("--chunk", required=True, type=int)
+    request.add_argument("--after", help="the saved response of the chunk before; omitted for chunk 0")
+    request.add_argument("--out", required=True)
     update = commands.add_parser("update")
-    update.add_argument("--page", required=True)
+    update.add_argument("--page", required=True, action="append", help="a saved response; repeated per chunk, in order")
     update.add_argument("--status", required=True)
     update.add_argument("--list", required=True)
     update.add_argument("--now", required=True)
@@ -208,8 +305,14 @@ def main():
     publish.add_argument("--list", required=True)
     publish.add_argument("--now", required=True)
     args = parser.parse_args()
+    if args.command == "request":
+        if args.chunk < 0:
+            request.error("--chunk is 0 or more")
+        if (args.after is None) != (args.chunk == 0):
+            request.error("--after names the response before every chunk but chunk 0")
+        return run_request(args.chunk, args.after, args.out)
     if args.command == "update":
-        return run_update(args.page, args.status, args.list, args.now)
+        return run_update(args.page, args.status, args.list, args.now, out=sys.stdout)
     return run_publish(sys.stdin.read(), args.list, args.now)
 
 
