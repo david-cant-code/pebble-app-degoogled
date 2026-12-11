@@ -72,7 +72,7 @@ class FirmwareNotificationTokenTest {
     }
 
     @Test
-    fun aRelaunchFromRecentsIsHandledAsALink() {
+    fun aRelaunchFromRecentsOpensNoPicker() {
         assertNull(route(launchedFromHistory = true))
     }
 

@@ -18,7 +18,7 @@ class NotebookIntentSentinelTest {
             .joinToString("\n")
         val body = activity.substringAfter("private fun handleIntent(intent: Intent) {")
         assertTrue(
-            Regex("""^\s*if \(notebookIntents\.take\([\s\S]*?\)\s*\{\s*setIntent\(null\)\s*return\s*\}""").containsMatchIn(body),
+            Regex("""^\s*if \(notebookIntents\.take\((?:(?!firmwarePickerRouteForNotification)[\s\S])*?\)\s*\{\s*return\s*\}""").containsMatchIn(body),
             "handleIntent no longer starts by handing Notebook taps to NotebookIntents and returning",
         )
     }
