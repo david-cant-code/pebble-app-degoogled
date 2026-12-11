@@ -394,7 +394,7 @@ fun WatchappPermissionControls(uuid: Uuid, modifier: Modifier = Modifier) {
             modifier = Modifier.padding(bottom = 4.dp),
         )
         Text(
-            "If this app runs code inside Gravel (many watchfaces do, to fetch weather), " +
+            "If this app runs code inside Gravel (some watchfaces and apps do, to fetch things like weather), " +
                 "these control what that code can reach. They do not cover a separate " +
                 "companion app on your phone, which uses its own Android permissions. " +
                 "Turning internet off can stop features that need it, such as third-party " +
@@ -464,13 +464,7 @@ private fun WatchappPermissionSelector(
     // Resolved by the permission resolver, which owns the type-to-config-field
     // mapping, so this label cannot drift from what FollowGlobal actually grants.
     val globalAllowed by libPebble.globalDefault(type).collectAsState(false)
-    // The "Default" option names what it currently resolves to, so the choice is honest
-    // about the effect (e.g. "Default (Off)") rather than hiding it behind a word.
-    val options = listOf(
-        PermissionSetting.FollowGlobal to "Default (${if (globalAllowed) "On" else "Off"})",
-        PermissionSetting.Allow to "Allow",
-        PermissionSetting.Deny to "Deny",
-    )
+    val options = permissionOptions(globalAllowed)
     Text(label, style = MaterialTheme.typography.bodyLarge)
     Spacer(Modifier.height(4.dp))
     val pickedIndex = options.indexOfFirst { it.first == setting }
@@ -478,6 +472,13 @@ private fun WatchappPermissionSelector(
         scope.launch { libPebble.setWatchappPermission(uuid, type, options[index].first) }
     }
 }
+
+/** A permission's three settings with their labels; "Default" names what it currently resolves to, e.g. "Default (Off)". */
+internal fun permissionOptions(globalAllowed: Boolean): List<Pair<PermissionSetting, String>> = listOf(
+    PermissionSetting.FollowGlobal to "Default (${if (globalAllowed) "On" else "Off"})",
+    PermissionSetting.Allow to "Allow",
+    PermissionSetting.Deny to "Deny",
+)
 
 /**
  * A permission's choices as one row of segmented buttons or, when a label would not fit its

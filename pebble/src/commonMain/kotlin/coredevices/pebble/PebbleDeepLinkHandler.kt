@@ -2,6 +2,17 @@ package coredevices.pebble
 
 import co.touchlab.kermit.Logger
 import com.eygraber.uri.Uri
+import com.anopticlabs.gravel.install.COULD_NOT_OPEN_FILE_MESSAGE
+import com.anopticlabs.gravel.install.Deadlined
+import com.anopticlabs.gravel.install.FILE_TOO_LARGE_MESSAGE
+import com.anopticlabs.gravel.install.INCOMING_FILE_DEADLINE
+import com.anopticlabs.gravel.install.IncomingCopy
+import com.anopticlabs.gravel.install.IncomingFiles
+import com.anopticlabs.gravel.install.SideloadInstaller
+import com.anopticlabs.gravel.install.WatchFileKind
+import com.anopticlabs.gravel.install.awaitWithin
+import com.anopticlabs.gravel.install.deadlineLeft
+import com.anopticlabs.gravel.install.shownText
 import coredevices.analytics.CoreAnalytics
 import coredevices.database.AppstoreSourceDao
 import coredevices.libindex.device.IndexPlatformBluetoothAssociations
@@ -23,16 +34,21 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.io.files.Path
 import kotlinx.io.files.SystemFileSystem
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 expect fun readNameFromContentUri(appContext: AppContext, uri: Uri): String?
-
-expect fun writeFile(appContext: AppContext, uri: Uri): Path?
 
 interface PebbleDeepLinkHandler {
     val initialLockerSync: StateFlow<Boolean>
@@ -48,8 +64,9 @@ interface PebbleDeepLinkHandler {
 
     val pendingFirmwareSideload: StateFlow<PendingFirmwareSideload?>
     fun consumeRequestIndexCompanion()
-    fun confirmPendingFirmwareSideload()
-    fun dismissPendingFirmwareSideload()
+    /** Installs [shown] if it is still the waiting firmware; the dialog passes the file it showed. */
+    fun confirmPendingFirmwareSideload(shown: PendingFirmwareSideload)
+    fun dismissPendingFirmwareSideload(shown: PendingFirmwareSideload)
     fun sideloadFirmware(file: Path)
     fun showMessage(message: String)
     fun handle(uri: Uri?): Boolean
@@ -64,8 +81,13 @@ class RealPebbleDeepLinkHandler(
     private val pebbleAccount: PebbleAccount,
     private val libPebble: LibPebble,
     private val analytics: CoreAnalytics,
-    private val context: AppContext,
     private val appstoreSourceDao: AppstoreSourceDao,
+    private val incomingFiles: IncomingFiles,
+    private val sideloadInstaller: SideloadInstaller,
+    // Gravel: measures how much of a handed file's deadline its name lookup used.
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+    // Gravel: how long a handed file has until it is copied and ready to show.
+    private val deadline: Duration = INCOMING_FILE_DEADLINE,
 ) : PebbleDeepLinkHandler {
     private val logger = Logger.withTag("PebbleDeepLinkHandler")
     private val _initialLockerSync = MutableStateFlow(false)
@@ -79,7 +101,11 @@ class RealPebbleDeepLinkHandler(
     private val _pendingFirmwareSideload = MutableStateFlow<PendingFirmwareSideload?>(null)
     override val pendingFirmwareSideload: StateFlow<PendingFirmwareSideload?> =
         _pendingFirmwareSideload.asStateFlow()
-    private var reservedSideloadCount = 0
+
+    // Gravel: each handed file's arrival number, and the newest firmware arrival made pending, guarded by the lock.
+    private val arrivals = MutableStateFlow(0L)
+    private val firmwareLock = Mutex()
+    private var newestFirmware = 0L
 
     override fun consumeRequestIndexCompanion() {
         _requestIndexCompanion.value = false
@@ -139,103 +165,86 @@ class RealPebbleDeepLinkHandler(
                 true
             }
 
-            uri.lastPathSegment?.endsWith(".pbl") ?: false -> handleLanguagePack(uri, uri.lastPathSegment!!)
-            uri.lastPathSegment?.endsWith(".pbz") ?: false -> handleFirmware(uri, uri.lastPathSegment!!)
-            uri.lastPathSegment?.endsWith(".pbw") ?: false -> handleApp(uri)
-            uri.scheme == "content" -> handleContentFallback(uri)
+            // Gravel: files come only from other apps' content links, copied off the main thread (IncomingFiles).
+            uri.scheme == "content" -> handleIncomingFile(uri)
             else -> false
         }
     }
 
-    private fun handleContentFallback(uri: Uri): Boolean {
-        logger.v { "handleContentFallback() $uri" }
-        val name = readNameFromContentUri(context, uri)
-        if (name == null) {
-            logger.w { "handleContentFallback: couldn't get name for $uri" }
+    // Gravel: its messages go through the installer's queue, which keeps them until the home screen collects.
+    private fun handleIncomingFile(uri: Uri): Boolean {
+        if (!incomingFiles.accepts(uri)) {
+            logger.w { "handleIncomingFile: refusing a link Gravel does not read files from" }
+            sideloadInstaller.showMessage(COULD_NOT_OPEN_FILE_MESSAGE)
             return false
         }
-        logger.d { "filename: $name" }
-        return when {
-            name.endsWith(".pbl") -> handleLanguagePack(uri, name)
-            name.endsWith(".pbz") -> handleFirmware(uri, name)
-            name.endsWith(".pbw") -> handleApp(uri)
-            else -> false
+        // The deadline runs from here: the name lookup and the copy share it.
+        val arrived = timeSource.markNow()
+        val arrival = arrivals.updateAndGet { it + 1 }
+        // Steps that are ready bring the home screen, where they show, forward.
+        val showHome = { navigateToTab(PebbleNavBarRoutes.WatchesRoute) }
+        GlobalScope.launch {
+            val identified = awaitWithin(GlobalScope, deadline, onLate = {}) { incomingFiles.identify(uri) }
+            val (name, kind) = when (identified) {
+                is Deadlined.Done -> identified.value ?: return@launch
+                Deadlined.TimedOut -> return@launch sideloadInstaller.showMessage(COULD_NOT_OPEN_FILE_MESSAGE)
+            }
+            val left = deadlineLeft(arrived, deadline)
+            when (kind) {
+                WatchFileKind.App -> sideloadInstaller.offerApp(left, showHome) { incomingFiles.copy(uri, kind) }
+                WatchFileKind.LanguagePack -> sideloadInstaller.offerLanguagePack(name, left, showHome) { incomingFiles.copy(uri, kind) }
+                WatchFileKind.Firmware -> copyFirmware(uri, name, left, arrival)
+            }
         }
-    }
-
-    private fun handleLanguagePack(uri: Uri, name: String): Boolean {
-        logger.v { "handleLanguagePack() $uri" }
-        val file = writeFile(context, uri)
-        if (file == null) {
-            logger.w { "handleLanguagePack: couldn't write file" }
-            _snackBarMessages.tryEmit("Failed to load language pack file")
-            return false
-        }
-        val connectedWatch =
-            libPebble.watches.value.filterIsInstance<ConnectedPebble.Language>().firstOrNull()
-        if (connectedWatch == null) {
-            logger.w { "handleLanguagePack: no connected watch" }
-            _snackBarMessages.tryEmit("Failed to load language pack: no connected watch")
-            return false
-        }
-        _snackBarMessages.tryEmit("Installing language pack...")
-        connectedWatch.installLanguagePack(file, name)
         return true
     }
 
-    private fun handleFirmware(uri: Uri, fileName: String): Boolean {
-        logger.v { "handleFirmware() $uri" }
-        val file = writeFile(context, uri)
-        if (file == null) {
-            logger.w { "handleFirmware: couldn't write file" }
-            _snackBarMessages.tryEmit("Failed to read firmware file")
-            return false
+    private suspend fun copyFirmware(uri: Uri, name: String, within: Duration, arrival: Long) {
+        val copy = try {
+            awaitWithin(GlobalScope, within, onLate = { (it as? IncomingCopy.Copied)?.file?.let(::delete) }) {
+                incomingFiles.copy(uri, WatchFileKind.Firmware)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.w(e) { "Couldn't copy a firmware file" }
+            null
         }
-        val previous = _pendingFirmwareSideload.value
-        val reserved = reserveSideloadCopy(file)
-        _pendingFirmwareSideload.value = PendingFirmwareSideload(reserved, fileName)
-        previous?.takeIf { it.file != reserved }
-            ?.let { SystemFileSystem.delete(it.file, mustExist = false) }
+        when (val result = (copy as? Deadlined.Done)?.value) {
+            is IncomingCopy.Copied -> handleFirmware(result.file, name, arrival)
+            IncomingCopy.TooLarge -> sideloadInstaller.showMessage(FILE_TOO_LARGE_MESSAGE)
+            IncomingCopy.Unreadable, null -> sideloadInstaller.showMessage(COULD_NOT_OPEN_FILE_MESSAGE)
+        }
+    }
+
+    // Gravel: the firmware file that arrived last wins, whichever copy finishes first; an earlier arrival is deleted.
+    private suspend fun handleFirmware(file: Path, fileName: String, arrival: Long) {
+        logger.v { "handleFirmware()" }
+        val previous = firmwareLock.withLock {
+            if (arrival < newestFirmware) return delete(file)
+            newestFirmware = arrival
+            _pendingFirmwareSideload.getAndUpdate { PendingFirmwareSideload(file, shownText(fileName)) }
+        }
+        previous?.let { delete(it.file) }
         navigateToTab(PebbleNavBarRoutes.WatchesRoute)
-        return true
     }
 
-    private fun reserveSideloadCopy(shared: Path): Path {
-        val directory = shared.parent ?: return shared
-        if (reservedSideloadCount == 0) {
-            sweepStaleSideloadCopies(directory)
-        }
-        val reserved = Path(directory, "$RESERVED_SIDELOAD_PREFIX${reservedSideloadCount++}.pbz")
-        return try {
-            SystemFileSystem.delete(reserved, mustExist = false)
-            SystemFileSystem.atomicMove(shared, reserved)
-            reserved
-        } catch (e: Exception) {
-            logger.w(e) { "reserveSideloadCopy: falling back to the shared path" }
-            shared
-        }
+    override fun confirmPendingFirmwareSideload(shown: PendingFirmwareSideload) {
+        if (!_pendingFirmwareSideload.compareAndSet(shown, null)) return
+        sideloadFirmware(shown.file)
     }
 
-    private fun sweepStaleSideloadCopies(directory: Path) {
+    override fun dismissPendingFirmwareSideload(shown: PendingFirmwareSideload) {
+        if (!_pendingFirmwareSideload.compareAndSet(shown, null)) return
+        delete(shown.file)
+    }
+
+    private fun delete(file: Path) {
         try {
-            SystemFileSystem.list(directory)
-                .filter { it.name.startsWith(RESERVED_SIDELOAD_PREFIX) }
-                .forEach { SystemFileSystem.delete(it, mustExist = false) }
+            SystemFileSystem.delete(file, mustExist = false)
         } catch (e: Exception) {
-            logger.w(e) { "sweepStaleSideloadCopies failed" }
+            logger.w(e) { "Couldn't delete a firmware file" }
         }
-    }
-
-    override fun confirmPendingFirmwareSideload() {
-        val pending = _pendingFirmwareSideload.value ?: return
-        _pendingFirmwareSideload.value = null
-        sideloadFirmware(pending.file)
-    }
-
-    override fun dismissPendingFirmwareSideload() {
-        val pending = _pendingFirmwareSideload.value ?: return
-        _pendingFirmwareSideload.value = null
-        SystemFileSystem.delete(pending.file, mustExist = false)
     }
 
     override fun showMessage(message: String) {
@@ -261,19 +270,6 @@ class RealPebbleDeepLinkHandler(
                 it.sideloadFirmware(file)
             }
         }
-    }
-
-    private fun handleApp(uri: Uri): Boolean {
-        logger.v { "handleApp() $uri" }
-        val file = writeFile(context, uri)
-        if (file == null) {
-            logger.w { "handleApp: couldn't write file" }
-            return false
-        }
-        GlobalScope.launch {
-            libPebble.sideloadApp(file)
-        }
-        return true
     }
 
     private fun handleBootConfig(path: String?): Boolean {
@@ -368,7 +364,6 @@ class RealPebbleDeepLinkHandler(
 
     companion object {
         private val CONNECTED_WATCH_TIMEOUT = 60.seconds
-        private const val RESERVED_SIDELOAD_PREFIX = "pending_sideload_"
         private const val CUSTOM_BOOT_CONFIG_URL: String = "custom-boot-config-url"
         private const val STORE_URL: String = "appstore"
         private const val STORE_SOURCE_PARAM: String = "source"

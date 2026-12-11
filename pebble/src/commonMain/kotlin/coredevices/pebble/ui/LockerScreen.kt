@@ -1,5 +1,8 @@
 package coredevices.pebble.ui
 
+import com.anopticlabs.gravel.install.IncomingFileStore
+import com.anopticlabs.gravel.install.SideloadInstaller
+import com.anopticlabs.gravel.install.WatchFileKind
 import com.anopticlabs.gravel.rebble.RebbleStoreOffException
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -97,13 +100,11 @@ import coredevices.pebble.services.PebbleWebServices
 import coredevices.pebble.services.SearchPagingSource
 import coredevices.pebble.services.StoreCategory
 import coredevices.ui.PebbleElevatedButton
-import io.rebble.libpebblecommon.connection.AppContext
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.SystemApps
 import io.rebble.libpebblecommon.metadata.WatchType
-import io.rebble.libpebblecommon.util.getTempFilePath
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -119,7 +120,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.io.files.SystemFileSystem
 import kotlin.time.Duration.Companion.milliseconds
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.ui.tooling.preview.Preview
@@ -303,21 +303,17 @@ fun LockerScreen(
         val viewModel = koinViewModel<LockerViewModel>()
         val sharedViewModel: SharedLockerViewModel = koinInject()
         sharedViewModel.Init()
-        val scope = rememberCoroutineScope()
         val libPebble = rememberLibPebble()
         val lastConnectedWatch = lastConnectedWatch()
-        val appContext = koinInject<AppContext>()
+        // Gravel: the same install steps as a file another app opens with Gravel.
+        val sideloadInstaller: SideloadInstaller = koinInject()
+        val incomingFileStore: IncomingFileStore = koinInject()
         val launchInstallAppDialog = rememberOpenDocumentLauncher {
             it?.firstOrNull()?.let { file ->
-                val tempAppPath = getTempFilePath(appContext, "temp.pbw")
-                SystemFileSystem.sink(tempAppPath).use { sink ->
-                    file.source.use { source ->
-                        source.transferTo(sink)
-                    }
+                val offered = sideloadInstaller.offerApp {
+                    incomingFileStore.copy(file.source, WatchFileKind.App.extension)
                 }
-                scope.launch {
-                    libPebble.sideloadApp(tempAppPath)
-                }
+                if (!offered) file.source.close()
             }
         }
         val openInstallAppDialog = remember(launchInstallAppDialog) {

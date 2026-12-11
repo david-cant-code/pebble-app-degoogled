@@ -677,17 +677,6 @@ commit-addressed form, so the digest is the whole fix there), so it is
 deferred as its own change. This entry leaves the file when the catalog
 carries verified digests.
 
-## Opening a language pack file installs it without asking
-
-**Status: deferred; upstream behavior, to be changed on its own branch.**
-
-Gravel opens `.pbl` files that other apps hand to it, and upstream's handler
-sends the pack to the connected watch as soon as the file is opened, with no
-confirmation in the app. Firmware files (`.pbz`) ask first. Packs carry no
-digest (see "Language pack downloads are not digest-pinned"). The fix is a
-confirmation step like the firmware one. This entry leaves the file when
-opening a pack asks before installing.
-
 ## Some requests reach Rebble's servers on Google Cloud while the Rebble App Store is off
 
 **Status: accepted; legacy watches' firmware updates and most language
