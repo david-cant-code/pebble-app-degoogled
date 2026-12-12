@@ -1,0 +1,3 @@
+If you were signed in to Rebble, apps from the Rebble App Store downloaded from Google's storage, and Rebble dictation sent your audio through Rebble to Google's speech service. Rebble sign-in and dictation are removed. The Rebble App Store now works without an account and is off until you turn it on, which first says what Google gets.
+
+App files and language packs opened from another app now show install steps first. Pebble App Store search works again, now sent to Core Devices' search server.
