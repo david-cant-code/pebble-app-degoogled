@@ -191,9 +191,9 @@ class LockerViewModel(
 
     // Search requests land here and are acted on only after
     // STORE_SEARCH_DEBOUNCE of quiet, whatever the caller's cadence, so a
-    // typed word can reach Algolia once per window and never as a stream of
-    // prefixes. null means the field was emptied and cancels a request still
-    // inside the window.
+    // typed word can reach a store's search host once per window and never as
+    // a stream of prefixes. null means the field was emptied and cancels a
+    // request still inside the window.
     private val searchRequests = MutableStateFlow<SearchParams?>(null)
     private var searchCollector: Job? = null
     val searchState = SearchState()

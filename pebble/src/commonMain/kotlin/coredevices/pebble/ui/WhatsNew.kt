@@ -160,7 +160,7 @@ val whatsNewEntries: List<WhatsNewEntry> = listOf(
     WhatsNewEntry(
         title = "Store search that waits for you",
         body = "Searching the store now runs when you tap search, not while you type, " +
-            "so the store's search provider (Algolia) only ever sees what you submit, " +
+            "so the store's search provider only ever sees what you submit, " +
             "and it is asked not to keep analytics about it. Your own watchfaces and " +
             "apps still filter as you type.",
     ),
