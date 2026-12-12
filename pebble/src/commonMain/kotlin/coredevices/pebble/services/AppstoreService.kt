@@ -29,6 +29,7 @@ import dev.gitlive.firebase.Firebase
 import dev.gitlive.firebase.auth.auth
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.cache.HttpCache
 import io.ktor.client.request.get
@@ -66,6 +67,8 @@ class AppstoreService(
     private val pebbleHttpClient: PebbleHttpClient,
     private val heartsDao: HeartsDao,
     private val rebbleStoreSwitch: RebbleStoreSwitch,
+    // Gravel: tests hand the search client a mock engine; null keeps the Algolia client's own.
+    private val searchEngine: HttpClientEngine? = null,
 ) {
     private val scope = CoroutineScope(Dispatchers.Default)
 
@@ -84,7 +87,7 @@ class AppstoreService(
     private val searchClient = source.algoliaAppId?.let { appId ->
         source.algoliaApiKey?.let { apiKey ->
             val hosts = if (source.isPebbleFeed()) listOf(Host(APPSEARCH_HOST)) else null
-            SearchClient(appId, apiKey, ClientOptions(hosts = hosts))
+            SearchClient(appId, apiKey, ClientOptions(hosts = hosts, engine = searchEngine))
         }
     }
     private val json = Json {

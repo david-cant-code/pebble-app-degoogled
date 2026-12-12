@@ -387,8 +387,8 @@ the firmware files they offer, and language packs (binaries.rebble.io)
 also run on Google Cloud and do not ask the switch. A store added in
 Settings, at any address, keeps an unswitched client; only its pictures
 and app files on Rebble's servers or Google's storage are refused while
-the built-in store is off. Store searches go to Algolia for each
-built-in store that is on (App store search, below).
+the built-in store is off. Each built-in store that is on is searched
+at its own search host (App store search, below).
 
 `RebbleStoreSentinelTest` reads the tracked source for the wiring.
 `StoreDownloadTest` runs both asks of the PBW download (its own and
@@ -2675,10 +2675,15 @@ a file's archive structure before opening it.
 
 ## App store search
 
-Both built-in app stores (Pebble and Rebble) keep their search index on
-Algolia, and upstream queries it straight from the phone with per-store
-search-only keys (`AppstoreSources.kt`), so a store search is a request
-to a third party for each built-in store that is on. A store added in
+Each built-in app store is searched straight from the phone with
+Algolia's client and a per-store search-only key (`AppstoreSources.kt`),
+so a store search is a request for each built-in store that is on. The
+Rebble App Store's goes to Algolia. The Pebble App Store's goes to Core
+Devices' own search host, `appsearch.cluster.repebble.com`
+(`APPSEARCH_HOST`), which answers Algolia's search API; in December 2026
+it was served through Cloudflare, and that may change. That client is
+given this one host; `RebbleStoreClientTest` checks that a search
+answered with an error is not retried at another host. A store added in
 Settings has no search keys and is not searched. Gravel keeps the
 feature (neither store offers another search API) and narrows what the
 requests carry:
@@ -2702,12 +2707,16 @@ requests carry:
   Algolia Analytics does not retain the query and nothing in the request
   links one query to the next. `AppstoreSearchParamsTest` pins the flags
   on the parameter object and, by driving the real client into a mock
-  engine, on the wire.
+  engine, on the wire. Core's search host is sent the same flags; whether
+  it reads them cannot be seen from the phone.
 
 What remains is inherent to the feature: the submitted query text and
-the phone's IP reach Algolia's servers, which keep request logs of their
-own. The app listing (the fastlane description and the F-Droid recipe's
-NonFreeNet note) names Algolia for that reason.
+the phone's IP reach the store's search host. For the Pebble App Store
+that is Core Devices' server, and also Cloudflare for as long as Core
+serves it that way (as it did in December 2026); for the Rebble App
+Store, Algolia's servers, which keep request logs of their own. The app
+listing (the fastlane description and the F-Droid recipe's NonFreeNet
+note) names the search hosts for that reason.
 
 ## Built-in town list
 
