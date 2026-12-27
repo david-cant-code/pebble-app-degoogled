@@ -1,22 +1,18 @@
 """Turns Core's public PebbleOS changelog page into the version list for the app.
 
-fetch_and_update.sh fetches the page with Notion's loadPageChunk call, one chunk per request, and
-runs `update` on the saved responses. `request` writes each request body, from the second chunk on
-with the cursor the previous response returned, and writes none once that response cannot be read,
-its cursor is empty or unexpected, or MAX_CHUNKS chunks have been fetched. The page has
-EXPECTED_TABLES tables, and each of their rows names one version in a cell whose trimmed text is
-"PebbleOS vX.Y.Z" (whitespace next to the dots allowed), optionally with "/N" patch suffixes
-("v4.19.1/2" is 4.19.1 and 4.19.2) or a build suffix ("-core59"). Versions with a build suffix are
-skipped. Responses over MAX_RESPONSE_BYTES or not in UTF-8, whose last cursor is not the empty one,
-in which a block differs between chunks, with another number of tables, or with a row that is
-missing, lacks exactly one such cell or names a version part above MAX_VERSION_PART are refused.
+fetch_and_update.sh fetches the page and runs `update` on it. The page has one <article> per
+version: its <h2> reads "PebbleOS X.Y.Z", and its <aside> holds the date, followed by "Shipped in
+X.Y.Z" when the version reached the public as part of a later one. The list is the page's LIST_SIZE
+highest versions. A page is refused when it is over MAX_PAGE_BYTES, not in UTF-8 or not readable as
+HTML, when an entry reads differently, repeats a version or is not closed, when it has fewer than
+LIST_SIZE entries, or when its highest version is marked as shipped in another.
 
-`update` keeps the previous list when the fetch or parse fails, when more than MAX_REMOVED versions
-would disappear from it, or when the new list would be over MAX_LIST_BYTES. It then exits 0 with a
-warning while the last successful update is at most FAIL_AFTER old, and 1 otherwise. `publish`
-checks the list `update` produced again, against the list on the branch and the clock, and writes
-it. Messages name rows and chunks by position, and `request` prints nothing, so no text from the
-page reaches the run log.
+`update` keeps the previous list when the fetch or parse fails, or when more than MAX_REMOVED
+versions are gone from the range the new list covers. It then exits 1, except that a network failure
+(NETWORK_EXITS) or a 5xx status exits 0 with a warning while the last successful update is at most
+FAIL_AFTER old. `publish` checks the list `update` produced again, against the list on the
+branch and the clock, and writes it. Messages name entries by position and quote nothing from the
+page but version numbers.
 """
 
 import argparse
@@ -24,27 +20,27 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 
+# The page's earlier address, the only source the app accepts (SOURCE in PebbleOsChangelogList.kt).
 SOURCE = "https://ndocs.repebble.com/pebbleos-changelog"
 SCHEMA = 1
-EXPECTED_TABLES = 2
-MIN_VERSIONS = 20
+# The app compares the list with GitHub's 20 newest releases (PAGE_SIZE in GithubReleases.kt).
+LIST_SIZE = 20
 MAX_REMOVED = 2
 FAIL_AFTER = timedelta(hours=36)
-PAGE_ID = "25efbb55-ea84-801d-a04b-fcf73c9346e1"
-CHUNK_LIMIT = 100
-MAX_CHUNKS = 4
-# Bounds on a cursor the workflow sends back to Core's server.
-MAX_CURSOR_FRAMES = 8
-MAX_CURSOR_INDEX = 9999
-# Saved responses are bounded again here: see the curl call in fetch_and_update.sh.
-MAX_RESPONSE_BYTES = 5 * 1024 * 1024
-UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# The saved page is bounded again here: see the curl call in fetch_and_update.sh.
+MAX_PAGE_BYTES = 5 * 1024 * 1024
+# curl's exit codes for a failed lookup, connection, TLS handshake or transfer, and for a timeout
+# (tag curl-8_18_0, docs/cmdline-opts/_EXITCODES.md).
+NETWORK_EXITS = {6, 7, 16, 18, 28, 35, 52, 55, 56, 92}
 
-VERSION_CELL = re.compile(r"PebbleOS\s*v(\d+)\s*\.\s*(\d+)\s*\.\s*(\d+)((?:/\d+)*)(-[A-Za-z0-9]+)?")
-LISTED_VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 # The app reads version parts as 32-bit integers.
-MAX_VERSION_PART = 999_999_999
+VERSION_PART = r"(?:0|[1-9][0-9]{0,8})"
+VERSION = rf"{VERSION_PART}\.{VERSION_PART}\.{VERSION_PART}"
+LISTED_VERSION = re.compile(VERSION)
+HEADING = re.compile(rf"PebbleOS ({VERSION})")
+DATE_AND_LABEL = re.compile(rf"[A-Z][a-z]+ [0-9]{{1,2}}, [0-9]{{4}} ?(Shipped in {VERSION})?")
 TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 CLOCK_SKEW = timedelta(minutes=10)
@@ -56,121 +52,98 @@ class ParseError(Exception):
     pass
 
 
-def _record(entry):
-    # Records arrive as {"value": {"value": {...}}}; a single level is accepted as well.
-    value = entry.get("value") if isinstance(entry, dict) else None
-    if isinstance(value, dict) and isinstance(value.get("value"), dict):
-        return value["value"]
-    return value if isinstance(value, dict) else {}
+class FetchError(Exception):
+    """The fetch failed in the network or with a 5xx status."""
 
 
-def _cell_text(row, column):
-    segments = row.get("properties", {}).get(column, [])
-    return "".join(s[0] for s in segments if isinstance(s, list) and s and isinstance(s[0], str)).strip()
+class _EntryReader(HTMLParser):
+    """Collects the <h2> and <aside> text of each <article>."""
+
+    def __init__(self):
+        super().__init__()
+        self.entries = []
+        self._entry = None
+        self._field = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "article":
+            self._refuse_open_entry()
+            self._entry = {"h2": [], "aside": []}
+        elif self._entry is not None and tag in self._entry:
+            self._field = tag
+
+    def handle_endtag(self, tag):
+        if tag == "article" and self._entry is not None:
+            self.entries.append({field: " ".join("".join(texts).split()) for field, texts in self._entry.items()})
+            self._entry = None
+        if tag in ("article", self._field):
+            self._field = None
+
+    def handle_data(self, data):
+        if self._field is not None:
+            self._entry[self._field].append(data)
+
+    def close(self):
+        super().close()
+        self._refuse_open_entry()
+
+    def _refuse_open_entry(self):
+        if self._entry is not None:
+            raise ParseError(f"entry {len(self.entries) + 1} is not closed")
 
 
 def _version_key(version):
     return tuple(int(part) for part in version.split("."))
 
 
-def _is_uuid(value):
-    return isinstance(value, str) and UUID.fullmatch(value) is not None
-
-
-def _is_cursor_frame(frame):
-    return (isinstance(frame, dict) and {"table", "id", "index"} <= set(frame) <= {"table", "id", "index", "spaceId"}
-            and frame["table"] == "block" and _is_uuid(frame["id"])
-            and type(frame["index"]) is int and 0 <= frame["index"] <= MAX_CURSOR_INDEX
-            and ("spaceId" not in frame or _is_uuid(frame["spaceId"])))
-
-
-def _load_response(path, number):
+def _load_page(path):
     with open(path, "rb") as f:
-        data = f.read(MAX_RESPONSE_BYTES + 1)
-    if len(data) > MAX_RESPONSE_BYTES:
-        raise ParseError(f"response {number} is over {MAX_RESPONSE_BYTES} bytes")
+        data = f.read(MAX_PAGE_BYTES + 1)
+    if len(data) > MAX_PAGE_BYTES:
+        raise ParseError(f"the page is over {MAX_PAGE_BYTES} bytes")
     try:
-        text = data.decode("utf-8")
+        return data.decode("utf-8")
     except UnicodeDecodeError:
-        raise ParseError(f"response {number} is not UTF-8")
-    return json.loads(text)
+        raise ParseError("the page is not UTF-8")
 
 
-def next_cursor(chunk):
-    """The cursor that requests the chunk after `chunk`, or None when the page has ended."""
-    cursor = chunk.get("cursor") if isinstance(chunk, dict) else None
-    if not isinstance(cursor, dict) or set(cursor) != {"stack"} or not isinstance(cursor["stack"], list):
-        raise ParseError("unexpected cursor")
-    stack = cursor["stack"]
-    if not stack:
-        return None
-    if not all(isinstance(level, list) and level for level in stack):
-        raise ParseError("unexpected cursor")
-    frames = [frame for level in stack for frame in level]
-    if len(frames) > MAX_CURSOR_FRAMES or not all(map(_is_cursor_frame, frames)):
-        raise ParseError("unexpected cursor")
-    return {"stack": stack}
-
-
-def request_body(chunk_number, cursor):
-    return {"pageId": PAGE_ID, "limit": CHUNK_LIMIT, "cursor": cursor, "chunkNumber": chunk_number,
-            "verticalColumns": False}
-
-
-def merge_chunks(chunks):
-    """One response with every chunk's blocks and the last chunk's cursor."""
-    blocks = {}
-    for number, chunk in enumerate(chunks, 1):
-        try:
-            chunk_blocks = chunk["recordMap"]["block"]
-        except (KeyError, TypeError):
-            raise ParseError(f"no recordMap.block in response {number}")
-        for block_id, entry in chunk_blocks.items():
-            earlier = blocks.setdefault(block_id, entry)
-            if json.dumps(earlier, sort_keys=True) != json.dumps(entry, sort_keys=True):
-                raise ParseError(f"a block in response {number} differs from an earlier response")
-    return {"cursor": chunks[-1].get("cursor"), "recordMap": {"block": blocks}}
-
-
-def parse_versions(page):
-    """The main-line versions the page's tables name, newest first."""
+def parse_versions(html):
+    """The LIST_SIZE highest versions the page names, or all of them if fewer, newest first."""
+    reader = _EntryReader()
     try:
-        blocks = page["recordMap"]["block"]
-    except (KeyError, TypeError):
-        raise ParseError("no recordMap.block in the response")
-    if page.get("cursor") != {"stack": []}:
-        raise ParseError("the response has no cursor or is incomplete")
-    tables = [t for t in map(_record, blocks.values()) if t.get("type") == "table"]
-    if len(tables) != EXPECTED_TABLES:
-        raise ParseError(f"{len(tables)} tables on the page, expected {EXPECTED_TABLES}")
-    versions = set()
-    for table_number, table in enumerate(tables, 1):
-        columns = table.get("format", {}).get("table_block_column_order", [])
-        for row_number, row_id in enumerate(table.get("content", []), 1):
-            where = f"row {row_number} of table {table_number}"
-            row = _record(blocks.get(row_id, {}))
-            if row.get("type") != "table_row":
-                raise ParseError(f"{where} is missing from the response")
-            matches = [m for m in (VERSION_CELL.fullmatch(_cell_text(row, c)) for c in columns) if m]
-            if len(matches) != 1:
-                raise ParseError(f"{where} has {len(matches)} version cells, expected 1")
-            match = matches[0]
-            if match.group(5):
-                continue
-            major, minor = int(match.group(1)), int(match.group(2))
-            patches = [int(match.group(3))] + [int(more) for more in filter(None, match.group(4).split("/"))]
-            if max([major, minor] + patches) > MAX_VERSION_PART:
-                raise ParseError(f"{where} names a version part above {MAX_VERSION_PART}")
-            versions.update(f"{major}.{minor}.{patch}" for patch in patches)
-    return sorted(versions, key=_version_key, reverse=True)
+        reader.feed(html)
+        reader.close()
+    except AssertionError:
+        # Its message can quote the page (CPython v3.12.3, Lib/_markupbase.py, parse_marked_section).
+        raise ParseError("the page's HTML cannot be read")
+    labels = {}
+    for number, entry in enumerate(reader.entries, 1):
+        heading = HEADING.fullmatch(entry["h2"])
+        date_and_label = DATE_AND_LABEL.fullmatch(entry["aside"])
+        if not heading:
+            raise ParseError(f"entry {number} has an unexpected heading")
+        if not date_and_label:
+            raise ParseError(f"entry {number} has an unexpected date or label")
+        version = heading.group(1)
+        if version in labels:
+            raise ParseError(f"entry {number} repeats a version")
+        labels[version] = date_and_label.group(1)
+    versions = sorted(labels, key=_version_key, reverse=True)[:LIST_SIZE]
+    if versions and labels[versions[0]]:
+        raise ParseError("the highest version is marked as shipped in another")
+    return versions
 
 
 def check_update(versions, previous):
-    """The previous list's versions that the new one drops; raises when the update must not go out."""
-    if len(versions) < MIN_VERSIONS:
-        raise ParseError(f"only {len(versions)} versions parsed, expected at least {MIN_VERSIONS}")
+    """The previous list's versions that are gone from the range `versions` covers.
+
+    Raises when the update must not go out.
+    """
+    if len(versions) != LIST_SIZE:
+        raise ParseError(f"{len(versions)} versions, expected {LIST_SIZE}")
     before = previous.get("versions", []) if previous else []
-    removed = [v for v in before if v not in versions]
+    lowest = _version_key(versions[-1])
+    removed = [v for v in before if v not in versions and _version_key(v) > lowest]
     if len(removed) > MAX_REMOVED:
         raise ParseError(f"{len(removed)} listed versions are gone from the page: {', '.join(removed)}")
     return removed
@@ -222,41 +195,23 @@ def _write_list(list_path, listed):
         f.write(_list_text(listed))
 
 
-def run_request(chunk_number, after_path, body_path):
-    """Writes the body that requests chunk `chunk_number`: the first chunk when `after_path` is None.
-
-    Returns 0 without writing at the page's end or from MAX_CHUNKS on, and 1 without writing when the
-    response at `after_path` cannot be read or has an unexpected cursor.
-    """
-    if after_path is None:
-        cursor = {"stack": []}
-    elif chunk_number >= MAX_CHUNKS:
-        return 0
-    else:
-        try:
-            cursor = next_cursor(_load_response(after_path, chunk_number))
-        except (ParseError, ValueError, OSError, AttributeError, TypeError, KeyError, RecursionError, MemoryError):
-            return 1
-        if cursor is None:
-            return 0
-    with open(body_path, "w", encoding="utf-8") as f:
-        json.dump(request_body(chunk_number, cursor), f)
-    return 0
-
-
-def run_update(page_paths, status, list_path, now, out=sys.stdout):
+def run_update(page_path, curl_exit, status, list_path, now, out=sys.stdout):
     previous = _load_list(list_path)
     try:
+        # A transfer that broke off can still report status 200.
+        if curl_exit in NETWORK_EXITS:
+            raise FetchError(f"curl exit {curl_exit}")
+        if curl_exit:
+            raise ParseError(f"curl exit {curl_exit}")
+        if status.startswith("5"):
+            raise FetchError(f"HTTP {status}")
         if status != "200":
             raise ParseError(f"HTTP {status}")
-        chunks = [_load_response(path, number) for number, path in enumerate(page_paths, 1)]
-        versions = parse_versions(merge_chunks(chunks))
+        versions = parse_versions(_load_page(page_path))
         removed = check_update(versions, previous)
-        listed = {"schema": SCHEMA, "source": SOURCE, "checkedAt": now, "versions": versions}
-        check_size(listed)
-    except (ParseError, ValueError, OSError, AttributeError, TypeError, KeyError, RecursionError, MemoryError) as e:
+    except (FetchError, ParseError, ValueError, OSError, AttributeError, TypeError, KeyError, MemoryError) as e:
         last = previous.get("checkedAt") if previous else None
-        if last and _timestamp(now) - _timestamp(last) <= FAIL_AFTER:
+        if isinstance(e, FetchError) and last and _timestamp(now) - _timestamp(last) <= FAIL_AFTER:
             print(f"::warning::Changelog list not updated ({e}); last updated {last}", file=out)
             return 0
         print(f"::error::Changelog list not updated ({e}); last updated {last or 'never'}", file=out)
@@ -264,7 +219,7 @@ def run_update(page_paths, status, list_path, now, out=sys.stdout):
 
     if removed:
         print(f"::warning::No longer on the changelog: {', '.join(removed)}", file=out)
-    _write_list(list_path, listed)
+    _write_list(list_path, {"schema": SCHEMA, "source": SOURCE, "checkedAt": now, "versions": versions})
     print(f"{len(versions)} versions, newest {versions[0]}", file=out)
     return 0
 
@@ -292,27 +247,18 @@ def run_publish(listed_json, list_path, now, out=sys.stdout):
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
-    request = commands.add_parser("request", help="writes the body of the next loadPageChunk request")
-    request.add_argument("--chunk", required=True, type=int)
-    request.add_argument("--after", help="the saved response of the chunk before; omitted for chunk 0")
-    request.add_argument("--out", required=True)
     update = commands.add_parser("update")
-    update.add_argument("--page", required=True, action="append", help="a saved response; repeated per chunk, in order")
-    update.add_argument("--status", required=True)
+    update.add_argument("--page", required=True, help="the saved page")
+    update.add_argument("--curl-exit", required=True, type=int)
+    update.add_argument("--status", required=True, help="the HTTP status")
     update.add_argument("--list", required=True)
     update.add_argument("--now", required=True)
     publish = commands.add_parser("publish", help="reads the list from stdin")
     publish.add_argument("--list", required=True)
     publish.add_argument("--now", required=True)
     args = parser.parse_args()
-    if args.command == "request":
-        if args.chunk < 0:
-            request.error("--chunk is 0 or more")
-        if (args.after is None) != (args.chunk == 0):
-            request.error("--after names the response before every chunk but chunk 0")
-        return run_request(args.chunk, args.after, args.out)
     if args.command == "update":
-        return run_update(args.page, args.status, args.list, args.now, out=sys.stdout)
+        return run_update(args.page, args.curl_exit, args.status, args.list, args.now, out=sys.stdout)
     return run_publish(sys.stdin.read(), args.list, args.now)
 
 

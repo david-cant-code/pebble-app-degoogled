@@ -100,11 +100,11 @@ De-google work is completed, all telemetry is removed. What remains is polish an
   GitHub-declared SHA-256 digest and size plus the firmware bundle's own
   manifest and CRCs before it is handed to the watch. The app offers the
   newest version named on Core's public
-  [PebbleOS changelog](https://ndocs.repebble.com/pebbleos-changelog) that
+  [PebbleOS changelog](https://repebble.com/changelog/pebbleos) that
   is newer than the watch's firmware and has a build for its board with a
-  GitHub-declared digest: a daily job copies the changelog's version
-  numbers to this repository's `firmware-list` branch, and update checks
-  read that copy from GitHub. A build picker for Core watches (Settings >
+  GitHub-declared digest: a daily job copies the changelog's newest
+  version numbers to this repository's `firmware-list` branch, and update
+  checks read that copy from GitHub. A build picker for Core watches (Settings >
   About > Choose a PebbleOS build, also opened by the Devices tab's update
   button and, for a connected watch, the update notification) lists up to
   five builds for the watch's board with a GitHub-declared digest, newer
