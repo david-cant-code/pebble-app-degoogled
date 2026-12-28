@@ -82,6 +82,19 @@ class EncryptedStringSettingTest {
     }
 
     @Test
+    fun `replace keeps the stored value when encryption fails`() {
+        val settings = MapSettings()
+        val cipher = FakeCipher()
+        val setting = EncryptedStringSetting(settings, cipher, KEY)
+        assertTrue(setting.replace("secret-token"))
+
+        cipher.failEncrypt = true
+        assertFalse(setting.replace("newer-token"))
+
+        assertEquals("secret-token", setting.get())
+    }
+
+    @Test
     fun `discards a value it can never decrypt`() {
         // Stands in for a ciphertext restored from a backup onto different hardware.
         val settings = MapSettings()

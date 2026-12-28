@@ -1,6 +1,7 @@
 package io.rebble.libpebblecommon.connection.endpointmanager
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.locker.namesApp
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.shouldRunPkjs
 import com.anopticlabs.gravel.watchapp.InjectedWatchAppCaptures
@@ -22,6 +23,7 @@ import io.rebble.libpebblecommon.js.PKJSApp
 import io.rebble.libpebblecommon.locker.Locker
 import io.rebble.libpebblecommon.locker.LockerPBWCache
 import io.rebble.libpebblecommon.locker.WatchappPermissionResolver
+import io.rebble.libpebblecommon.locker.lockerStoreLock
 import io.rebble.libpebblecommon.metadata.pbw.appinfo.PbwAppInfo
 import io.rebble.libpebblecommon.WatchConfig
 import io.rebble.libpebblecommon.pebblekit.allowsPlatformCompanionSession
@@ -46,6 +48,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 
@@ -86,7 +89,8 @@ class CompanionAppLifecycleManager(
         startSession = { uuid ->
             // Fresh lookup on every start so a permission restart also picks up the
             // newest locker entry for the app.
-            val lockerEntry = lockerEntryDao.getEntry(uuid)
+            // Gravel: under the lock, so a restart during an add waits for the new entry.
+            val lockerEntry = lockerStoreLock.withLock { lockerEntryDao.getEntry(uuid) }
             if (lockerEntry != null && !lockerEntry.systemApp) {
                 // Gravel: the embedder's capture app is relayed instead of getting companion apps.
                 startAppSession(lockerEntry.id, watchAppCaptures,
@@ -143,6 +147,12 @@ class CompanionAppLifecycleManager(
                     exceptionHandler
 
             val pbw = PbwApp(lockerPBWCache.getPBWFileForApp(lockerEntry.id, lockerEntry.version, locker))
+            // Gravel: companion apps act under the UUID the file declares (IDs, storage, permission reads).
+            if (!pbw.namesApp(lockerEntry.id)) {
+                logger.w { "Not starting companion apps for ${lockerEntry.id}: its pbw's appinfo names another app" }
+                handleAppStop()
+                return
+            }
             if (runningApps.value.isNotEmpty()) {
                 logger.w { "App ${lockerEntry.id} is already running, stopping it before starting a new one" }
                 runningApps.value.forEach { it.stop() }

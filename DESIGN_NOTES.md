@@ -288,6 +288,14 @@ Push either registers a device token with Google or does not exist, so
 `PushMessaging`, `PushService`, and their call sites were deleted outright
 rather than no-opped.
 
+## WebView metrics
+
+Android's WebView can upload usage metrics for the app that shows it. The
+manifest opts Gravel out (`android.webkit.WebView.MetricsOptOut`; the
+comment there cites the source), and `VerifyWebViewMetricsOptOut` in the
+app build checks every variant's merged manifest for it. WebView's crash
+reports have no such opt-out (`KNOWN_ISSUES.md`).
+
 ## Rebble services
 
 Rebble dictation is unplugged at the dictation router's seam:
@@ -313,8 +321,8 @@ Rebble sign-in is unplugged at the account seam: `watchModule` binds
 `SignedOutPebbleAccount` and `NoBootConfig` where upstream binds
 `RealPebbleAccount` and `RealBootConfigProvider`, whose files stay in
 the tree. Code that reads the account finds it signed out, a token
-handed to it is dropped, and there is no boot config to read, so
-watchapps get an empty account token. `refusedByGravel` refuses the
+handed to it is dropped, and there is no boot config to read.
+`refusedByGravel` refuses the
 sign-in return link (`pebble://custom-boot-config-url`), and turning on
 a rebble.io store source no longer opens Rebble's sign-in page.
 `MainActivity`, `CoreDeepLinkHandler` and `AppNavHost` log an incoming
@@ -469,7 +477,10 @@ grant. A capability is stored per app in the existing
 `LockerAppPermission` Room table as tri-state: no row = FollowGlobal
 (inherit the global default), `granted=true` = Allow, `granted=false` =
 Deny. Per-app rows win over the global default in either direction.
-"Reset to default" is a row delete, not a third stored state. The global
+"Reset to default" is a row delete, not a third stored state. Removing an
+app deletes its rows and its cached file. So does adding a store listing
+over an installed app (`Locker.addAppToLocker`, reached there from a link
+to a store page), whichever developer the listing names. The global
 defaults are `WatchConfig.watchappDefaultNetworkAllowed` /
 `watchappDefaultLocationAllowed`, both shipping `false`. An upgrading
 install inherits deny because the fields deserialize to their defaults;
@@ -559,7 +570,8 @@ control.
 
 **Surfaces.** Settings > Apps > Watch App Permissions
 (`WatchappPermissionsScreen`) holds the global defaults and an app list;
-the per-app tri-state controls live on each app's detail page
+the per-app tri-state controls and the permanent watch ID switch
+(Watchapp IDs) live on each app's detail page
 (`WatchappPermissionControls`, reused by the list). Where the switch for
 Network-denied sessions (below) applies, the screen holds it too. Where
 the primary layer is not active, an app's per-app controls say, while its
@@ -646,10 +658,128 @@ session ended this way, by the document-commit guard, or by
 `endGrantedSessionOnDenial` also stops its location watches
 (`GeolocationInterface.endWatches`).
 
-**Dependency.** `androidx.webkit` (1.16.0) is added for `ProxyController`,
-and the runner also logs its multi-process query at session start: current
-stable, Apache-2.0, on Google's Maven (F-Droid
-deliverable), no known advisories, non-deprecated API surface.
+**Dependency.** `androidx.webkit` (1.16.0) is added for `ProxyController`;
+the settings pages' own profile and the clears between apps
+(`WebViewCompat`, `ProfileStore`, `WebStorageCompat`) and the browser
+string's client hints (`WebSettingsCompat`, `UserAgentMetadata`) use it
+too, and the runner also logs its multi-process query at session start:
+current stable, Apache-2.0, on Google's Maven (F-Droid deliverable), no
+known advisories, non-deprecated API surface.
+
+## Watchapp IDs
+
+Watchapp code can ask for three IDs: `Pebble.getWatchToken`,
+`getAccountToken` and `getTimelineToken`. Upstream's watch and account
+tokens are MD5 of the watch serial or an account-derived token, the
+developer ID (the app UUID for a sideloaded app) and a salt published in
+its source, so one developer's apps share them; its timeline token is the
+locker's Rebble token or a constant every install shares. Gravel derives
+them per app UUID instead (`JsTokenUtil` over `WatchappIds`): HMAC-SHA256
+of the kind, the app UUID and, for the watch token, the watch serial,
+under a random secret of this install, cut to 32 hex characters, the
+length of the MD5 tokens. The account and timeline tokens are signed
+without the serial, and with timeline emulation off the timeline token
+fails. The `ready` event hands the app that same watch token, where
+upstream's carries the watch's Bluetooth address
+(`WebViewJsRunner.signalReady`). A sideloaded app that declares another
+app's UUID replaces that app and gets its IDs. A store app whose file
+names another app than its locker entry gets no PebbleKit JS or PebbleKit
+session (Files and links from other apps).
+
+The secret is a file among the app's own files (`WatchappIdSecret`), made
+the first time an ID is derived. From API 28 client-side encrypted
+backups, and from API 31 device transfers too, carry it together with the
+apps' saved data, so a restored phone gives each app the IDs that data
+holds; a new install without a backup gives every app new ones. A file
+that is missing, not 32 bytes long or all zeros is replaced, which also
+gives every app new IDs. A file that cannot be read is left alone, and a
+new secret that may not be stored is still used; in both cases the IDs may
+last only until the app's process ends.
+
+The watch serial is in the watch token's input so the token differs per
+watch, and apps that keep settings per watch under it can tell two
+watches on one phone apart. Testing a guessed serial against such a
+token takes the secret, which sits in Gravel's private storage, and in
+backups of it, beside the watch serials Gravel keeps there.
+
+**Permanent watch ID.** Some apps keep settings or a sign-in on their own
+servers under upstream's watch token. A switch on each installed app's
+page, off by default, gives that app upstream's token again
+(`LockerAppPermissionType.PermanentWatchId`, a row in the grants' table
+with no default for all apps; `JsTokenUtil`). Turning it on asks first,
+because the token is made without the secret: a guessed serial can be
+tested against it, and the serial gives the watch's permanent ID for every
+developer. An app from a store source the user added gets the ID of the
+developer its listing names, and a sideloaded app one made from its UUID,
+so a sideload that replaces a store app changes the ID. A session reads
+the switch once, so its `ready` event and its later calls hand out one ID,
+and a change arrives with the app's next session. The install steps show
+the switch when the file replaces an app that has it on; a Dev Connection
+install that replaces one keeps the setting without showing it, and a
+store listing that replaces one turns it off. The account and timeline
+tokens have no such switch.
+
+**IDs in saved data.** Some apps name their saved settings after the watch
+token, so a changed token would lose them. When a session starts, before
+the app's code is loaded, `SavedWatchappIds` goes through the names and
+texts in the app's localStorage and its settings page's, and replaces each
+of the app's watch tokens for a watch in the known-watch table or the
+connected one, its own or upstream's, with the one it gets now. Upstream's
+shared timeline token becomes the app's timeline token there. Timeline
+tokens Rebble gave apps are replaced the same way at launch, and deleted
+from the locker at a launch that finds no saved copy before a session
+starts (`Housekeeping`). While the secret is not stored, saved data is
+left as it is. Copies this does not reach include a token in another
+form (hashed, for example), on a server or in the app's storage on the
+watch; one for a watch Gravel no longer lists; upstream's token for the
+developer of a listing that has since been replaced; upstream's account
+token; an item an app named after its account token while that was empty
+(0.5.2, or signed out before it); and the watch's Bluetooth address,
+which the `ready` event carried up to 0.5.2.
+
+**Watchapp browser data.** PebbleKit JS sessions with Network on share one
+page origin, where IndexedDB, the Cache API and partitioned cookies
+outlive the session, so one app could leave an ID there for the next.
+`WatchappBrowserData` deletes the cookies, page storage and caches the
+WebView keeps in its default profile before each session's page loads. The
+list of client hints a site asked for stays (Chromium 153.0.8010.11,
+`aw_client_hints.cc`, `PersistClientHints`). A session whose clear does
+not finish within 10 seconds loads no page, and the app's JavaScript stays
+off until its next session. While the clear runs, the app's companion
+session, its messages and a switch to another app wait too. An app keeps
+its `localStorage`, which Gravel stores itself.
+
+**Browser string.** Android's WebView can name the phone's model, Android
+version and build in its browser string, and the model and Android version
+in client hints a site asks for. PebbleKit JS sessions and settings pages
+send the string Chromium has for a WebView that hides them, with the major
+version of the WebView alone, and hints that say the same
+(`WatchappUserAgent.kt`). A page or a frame in it cannot register a
+service worker (reason and source: `WatchappUserAgent.kt`): its script is
+refused, and service workers get no network access. The WebView still
+names the app in the requests it sends (`KNOWN_ISSUES.md`).
+
+A settings page is for the session of the app that gave its URL, and its
+screen closes when the connected watch no longer has that session
+(`SettingsPageSession`).
+
+Settings pages load in a WebView profile of their own, cleared the same
+way before a page loads and again after it closes. A clear also empties
+the `localStorage` of a page that is open in the profile, which is saved
+as the app's settings, so neither clear starts while another settings
+screen has a page open, and a page opened under such an overlap finds what
+the other one left. A closed page is destroyed after its save, or after 3
+seconds, because one that is not destroyed goes on running and storing; a
+screen opened meanwhile waits for that. If the clear after a close does
+not happen, because Gravel's process ended for example, the one before the
+next page does it.
+
+On a WebView without `DELETE_BROWSING_DATA` or `MULTI_PROFILE`
+(`WebViewFeature`), settings pages share the default profile, and opening
+or closing one removes its cookies alone, the running session's among
+them. Without `DELETE_BROWSING_DATA`, or without `MULTI_PROFILE` while a
+settings screen is open, the clear before a session leaves the Cache API
+alone and does not wait for the delete of IndexedDB.
 
 ## PebbleKit exposure toggles
 
@@ -683,6 +813,15 @@ A disabled surface yields no platform session; a PebbleKit 2 watchapp is not
 given a classic session, which would turn a caller-gated surface into an
 ungated broadcast. `appMessageToMultipleCompanions` is left as upstream has
 it.
+
+**Watch identifier.** Upstream gives PebbleKit 2 companions the watch's
+serial. Gravel gives each companion package its own identifier for a watch
+(`PebbleKitWatchIdentity`), the same one in the provider's rows, the
+session's calls and the sender's results, which repeat whatever identifier
+the request used. A session calls one package, chosen once: the first the
+watchapp names that has a listener service (`companionListener`). A
+companion that stored the serial from an earlier release still has it, and
+the sender and the provider still accept it.
 
 **Layers per surface.**
 
@@ -883,10 +1022,14 @@ The replacement is whisper.cpp (MIT), compiled from source:
   saved for, and a dictation, a Notebook request and the dialog's test
   read it for the address the request goes to (`tokenFor`); a URL edited
   to another server is tested and saved without it unless a new one is
-  typed. A token an earlier build stored without an address is given
-  the configured server's at app start or when the dialog opens
-  (`adoptUnboundServerToken`), or removed when no valid server is
-  configured; one that cannot be read then stays for the next time.
+  typed. When a typed token cannot be encrypted, Save changes nothing and
+  the dialog says so (`saveServerSettings`). The dialog's fields ask the
+  keyboard not to learn (`NoKeyboardLearning`), and the token field tells
+  it that it is a password field. A token an earlier build
+  stored without an address is given the configured server's at app
+  start or when the dialog opens (`adoptUnboundServerToken`), or removed
+  when no valid server is configured; one that cannot be read then stays
+  for the next time.
   Transport is https only, like
   every other connection in the app; the trust rule
   (`decideServerTrust`) is: a pin for the host and port, once one
@@ -2316,7 +2459,7 @@ in the app's device suite:
   (`IME_FLAG_NO_PERSONALIZED_LEARNING`, set in `NoKeyboardLearning`):
   Compose builds the field's `EditorInfo` itself and its `KeyboardOptions`
   carry no such flag, so an interceptor adds it (`InterceptPlatformTextInput`,
-  ui-android 1.11.1, `PlatformTextInputModifierNode.kt`, marked
+  ui-android 1.11.2, `PlatformTextInputModifierNode.kt`, marked
   experimental).
 - The tab (the `ui` package) sits second in the bottom bar, shown until the
   user turns off "Show Notebook Tab" in Settings > Notebook and absent below
@@ -2670,7 +2813,13 @@ firmware processes it lacks), whose binaries name another app, whose
 phone-side code is over 8 MiB, or whose appinfo.json or a manifest.json
 is over 1 MiB. A store app the watch asks for gets all of these checks
 but the built-in id one when it is sent (`AppFetchProvider`), and its
-appinfo.json must name the app the watch asked for. The app and
+appinfo.json must name the app the watch asked for. When an app starts
+on the watch, its PebbleKit JS and PebbleKit sessions start only if the
+file's appinfo.json names the locker entry's app
+(`CompanionAppLifecycleManager.handleNewRunningApp`). The PebbleKit 2
+companions a cached file names count only for the app it is cached for,
+and only if its appinfo.json names that app
+(`PbwApp.companionPackagesFor`). The app and
 firmware readers (`disk.pbw.DiskUtil`, `disk.pbz.DiskUtil`) both check
 a file's archive structure before opening it.
 
@@ -3089,15 +3238,20 @@ What checks it:
   schemes these tests check (the `CLAUDE.md` rule "Composables take their
   colors from the theme").
 - On a phone, drawn (Drawn-text tests, below): `DrawnContrastCheckTest`
-  and `DrawnFontCheckTest` test the two checks themselves. The six piece
-  classes each run twice, once for contrast and once for fit at font size
-  2.0; a test that calls `assertContrast` is skipped in the font run.
+  and `DrawnFontCheckTest` test the two checks themselves. The piece
+  classes (`*DrawnTextTest`) each run twice, once for contrast and once for
+  fit at font size 2.0; a test that calls `assertContrast` is skipped in the
+  font run, and `ServerTokenNotSavedDrawnTextTest` checks the fit of its
+  message alone.
   `SharedPiecesDrawnTextTest` draws the Material pieces most screens use;
   `ThemeFixPiecesDrawnTextTest`, `ScreenColorPiecesDrawnTextTest` and
   `WeatherDrawnTextTest` draw screen pieces, listed in each class's KDoc;
   `NotebookFontPiecesDrawnTextTest` and `ScreenFontPiecesDrawnTextTest`
   draw pieces laid out again to fit at 2.0, and check some sizes at font
-  1.0 only when the phone is at 1.0. `ThemeFixPiecesDrawnTextTest` also
+  1.0 only when the phone is at 1.0. `RebbleStoreDrawnTextTest`,
+  `RebbleAccountNoticeDrawnTextTest`, `SideloadInstallDrawnTextTest` and
+  `ServerTokenNotSavedDrawnTextTest` draw dialogs and notices, named in each
+  class's KDoc. `ThemeFixPiecesDrawnTextTest` also
   measures the spinners and icons it names at 4.5:1. The font check draws
   at the phone's own width; the drawn tests were run on a Pixel 6 Pro at
   its default display size (411 dp wide) with its font size at 1.0, so

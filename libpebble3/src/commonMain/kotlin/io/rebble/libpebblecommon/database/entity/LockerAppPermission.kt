@@ -24,4 +24,7 @@ enum class LockerAppPermissionType {
     // Location here and left even that ungated; Network is new to the fork's
     // watchapp-permission system.
     Network,
+
+    // Gravel: granted, the app's watch token is its watch's permanent ID (JsTokenUtil).
+    PermanentWatchId,
 }

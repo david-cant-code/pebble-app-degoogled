@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.anopticlabs.gravel.debug.LARGEST_FONT_SCALE
+import com.anopticlabs.gravel.pkjs.PermanentWatchIdSwitch
 import coredevices.pebble.ui.AllAppsRow
 import coredevices.pebble.ui.AppSwitchCard
 import coredevices.pebble.ui.ChangelogEntryHeader
@@ -95,8 +98,8 @@ import kotlin.uuid.Uuid
  * dropdown value one word wider than half the width its row offers it, which breaks inside that word: the tab bar, the
  * top bar's title, Locker list entries, the app detail rows and changelog headers, the All Apps row, a notification
  * channel's row, an app's switch cards, settings dropdowns, default buttons and number fields, the backlight color
- * sliders, and the watchapp permission list and choices. Layout said to hold at font 1.0 is checked in the contrast
- * run, which is skipped when the phone is not at 1.0.
+ * sliders, and the watchapp permission list and choices; also the permanent watch ID switch and its confirm dialog.
+ * Layout said to hold at font 1.0 is checked in the contrast run, which is skipped when the phone is not at 1.0.
  *
  * Run with:
  * adb shell am instrument -w -e class com.anopticlabs.gravel.accessibility.ScreenFontPiecesDrawnTextTest \
@@ -431,7 +434,26 @@ class ScreenFontPiecesDrawnTextTest(private val check: DrawnCheck) {
 
     @Test
     fun watchappPermissionRow() {
-        drawn.setContent { WatchappPermissionRow(longTitle, network = true, location = false) {} }
+        drawn.setContent { WatchappPermissionRow(longTitle, network = true, location = false, permanentWatchId = true) {} }
+        drawn.assertReadable()
+    }
+
+    // The app's page scrolls, and at font size 2.0 the text is taller than a small phone's screen.
+    private fun showPermanentWatchIdSwitch() = drawn.setContent {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 15.dp)) { PermanentWatchIdSwitch(on = false) {} }
+    }
+
+    @Test
+    fun permanentWatchIdSwitch() {
+        showPermanentWatchIdSwitch()
+        drawn.assertReadable()
+    }
+
+    @Test
+    fun permanentWatchIdConfirm() {
+        showPermanentWatchIdSwitch()
+        drawn.compose.onNode(isToggleable()).performClick()
+        drawn.compose.onNodeWithText("Use your permanent watch ID?").assertExists()
         drawn.assertReadable()
     }
 

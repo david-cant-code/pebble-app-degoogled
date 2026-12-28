@@ -16,7 +16,9 @@
     device_sharedpref) are deliberately absent: nothing here is direct-boot aware, so they hold
     no data. Anything that starts using them must be added here.
 
-    Cache and no-backup directories never need excluding; the platform always leaves them out.
+    The platform leaves the cache, code cache and no-backup directories out of its walk
+    (pie-release and android11-release, BackupAgent.onFullBackup); the no-backup directory is
+    excluded below as well.
 -->
 <full-backup-content>
     <include domain="root" path="." requireFlags="clientSideEncryption" />
@@ -36,4 +38,5 @@
          device: a restored copy could only be quarantined, and its own backup feature is the
          way that data moves. -->
     <exclude domain="file" path="notebook" />
+    <exclude domain="root" path="no_backup" />
 </full-backup-content>

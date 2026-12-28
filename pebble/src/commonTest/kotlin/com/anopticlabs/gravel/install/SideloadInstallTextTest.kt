@@ -19,6 +19,7 @@ class SideloadInstallTextTest {
         replaces = null,
         network = FollowGlobal,
         location = FollowGlobal,
+        permanentWatchId = null,
         companions = emptyList(),
         usesPebbleKit2 = false,
         classicPebbleKitOn = false,

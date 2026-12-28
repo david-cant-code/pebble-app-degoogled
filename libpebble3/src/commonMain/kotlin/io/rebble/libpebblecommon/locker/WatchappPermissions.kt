@@ -104,20 +104,24 @@ class WatchappPermissionResolver(
     ) = permissionDao.setSetting(uuid, type, setting)
 }
 
-/** Gravel: one [storeWithPermissions] runs at a time, so a restore cannot remove rows another one just wrote. */
-private val storeLock = Mutex()
+/**
+ * Gravel: one [storeWithPermissions] runs at a time, so a restore cannot remove rows another one just wrote. A store
+ * download stores its file under it too, a cache miss deletes the app's other versions under it, and a companion session
+ * looks its app up under it.
+ */
+internal val lockerStoreLock = Mutex()
 
 /**
  * Gravel: stores [permissions] for the app [id], then runs [store]. On a failure it tries to put the app's earlier
  * permissions back, runs [undo] if [store] had started, and rethrows the failure. Calls run one at a time, so [store]
- * must not call this again.
+ * and [undo] must not call this again or `LockerPBWCache.getPBWFileForApp`.
  */
 internal suspend fun <T> LockerAppPermissionDao.storeWithPermissions(
     id: Uuid,
     permissions: Map<LockerAppPermissionType, PermissionSetting>,
     undo: suspend () -> Unit,
     store: suspend () -> T,
-): T = storeLock.withLock {
+): T = lockerStoreLock.withLock {
     val earlier = getByAppUuid(id)
     var storing = false
     try {
@@ -161,4 +165,6 @@ private fun io.rebble.libpebblecommon.WatchConfig.globalDefaultFor(
 ): Boolean = when (type) {
     LockerAppPermissionType.Network -> watchappDefaultNetworkAllowed
     LockerAppPermissionType.Location -> watchappDefaultLocationAllowed
+    // Gravel: turned on per app only.
+    LockerAppPermissionType.PermanentWatchId -> false
 }

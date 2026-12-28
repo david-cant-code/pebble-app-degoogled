@@ -42,6 +42,7 @@ import com.anopticlabs.gravel.notebook.backup.SetupPurpose
 import com.anopticlabs.gravel.notebook.backup.SetupState
 import com.anopticlabs.gravel.notebook.backup.problemText
 import com.anopticlabs.gravel.notebook.backup.setupProblemText
+import com.anopticlabs.gravel.ui.NoKeyboardLearning
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 

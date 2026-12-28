@@ -20,9 +20,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import com.anopticlabs.gravel.pkjs.PERMANENT_WATCH_ID
+import com.anopticlabs.gravel.pkjs.permanentWatchIdSetting
 import coredevices.pebble.PebbleDeepLinkHandler
 import coredevices.pebble.PendingFirmwareSideload
 import coredevices.pebble.rememberLibPebble
+import coredevices.pebble.ui.DescribedToggle
 import coredevices.pebble.ui.FirmwareSideloadDialog
 import coredevices.pebble.ui.PermissionChoices
 import coredevices.pebble.ui.permissionOptions
@@ -114,6 +117,12 @@ private fun PermissionsStep(app: PendingApp, installer: SideloadInstaller) {
     PermissionStepChoice("Internet access", LockerAppPermissionType.Network, app.network, installer)
     Spacer(Modifier.height(12.dp))
     PermissionStepChoice("Location", LockerAppPermissionType.Location, app.location, installer)
+    app.permanentWatchId?.let { setting ->
+        Spacer(Modifier.height(8.dp))
+        DescribedToggle(PERMANENT_WATCH_ID, REPLACED_APP_HAS_PERMANENT_WATCH_ID, setting == PermissionSetting.Allow) { on ->
+            installer.setPermission(LockerAppPermissionType.PermanentWatchId, permanentWatchIdSetting(on))
+        }
+    }
 }
 
 @Composable
@@ -144,6 +153,9 @@ private fun LanguagePackDialog(pack: PendingLanguagePack, installer: SideloadIns
         dismissButton = { TextButton(onClick = installer::cancel) { Text("Cancel") } },
     )
 }
+
+private const val REPLACED_APP_HAS_PERMANENT_WATCH_ID =
+    "On for the app this file replaces. With this on, the app gets an ID made from your watch's serial number."
 
 private const val SETTINGS_PATH = "Settings > Apps > Watch App Permissions"
 

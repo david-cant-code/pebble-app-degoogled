@@ -5,6 +5,7 @@ import io.rebble.libpebblecommon.SystemAppIDs
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType.Location
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType.Network
+import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType.PermanentWatchId
 import io.rebble.libpebblecommon.locker.PermissionSetting
 import io.rebble.libpebblecommon.locker.PermissionSetting.Allow
 import io.rebble.libpebblecommon.locker.PermissionSetting.Deny
@@ -154,7 +155,8 @@ class SideloadInstallerTest {
         advanceUntilIdle()
 
         assertNull(installer.pending.value)
-        assertEquals(listOf(copy.file to mapOf(Network to Allow, Location to FollowGlobal)), target.sideloads)
+        val chosen = mapOf(Network to Allow, Location to FollowGlobal, PermanentWatchId to FollowGlobal)
+        assertEquals(listOf(copy.file to chosen), target.sideloads)
         assertEquals(listOf(true), target.fileExistedAtSideload)
         assertFalse(SystemFileSystem.exists(copy.file))
     }
@@ -176,7 +178,55 @@ class SideloadInstallerTest {
         installer.advance()
         installer.advance()
         advanceUntilIdle()
-        assertEquals(mapOf(Network to Deny, Location to Allow), target.sideloads.single().second)
+        val kept = mapOf(Network to Deny, Location to Allow, PermanentWatchId to FollowGlobal)
+        assertEquals(kept, target.sideloads.single().second)
+    }
+
+    // The step's app after offering a replacement of an app whose permanent watch ID is [stored], and the installer.
+    private fun TestScope.replacing(target: FakeTarget, stored: PermissionSetting): SideloadInstaller {
+        target.installed[appId] = InstalledApp("Old Clock", "1.0")
+        target.settings[appId to PermanentWatchId] = stored
+        return installer(target).also {
+            it.offerApp { copied() }
+            advanceUntilIdle()
+            it.advance()
+        }
+    }
+
+    private fun SideloadInstaller.permanentWatchId() = (pending.value as PendingApp).permanentWatchId
+
+    @Test
+    fun aReplacementKeepsThePermanentWatchIdItsStepShows() = runTest {
+        val target = FakeTarget()
+        val installer = replacing(target, Allow)
+        assertEquals(Allow, installer.permanentWatchId())
+        installer.advance()
+        advanceUntilIdle()
+        assertEquals(mapOf(Network to FollowGlobal, Location to FollowGlobal, PermanentWatchId to Allow), target.sideloads.single().second)
+    }
+
+    @Test
+    fun aReplacementsPermanentWatchIdCanBeTurnedOff() = runTest {
+        val target = FakeTarget()
+        val installer = replacing(target, Allow)
+        installer.setPermission(PermanentWatchId, FollowGlobal)
+        assertEquals(FollowGlobal, installer.permanentWatchId())
+        installer.advance()
+        advanceUntilIdle()
+        assertEquals(FollowGlobal, target.sideloads.single().second[PermanentWatchId])
+    }
+
+    @Test
+    fun theStepsDoNotOfferAPermanentWatchIdTheReplacedAppHasOff() = runTest {
+        for (stored in listOf(FollowGlobal, Deny)) {
+            val target = FakeTarget()
+            val installer = replacing(target, stored)
+            installer.setPermission(PermanentWatchId, Allow)
+            assertNull(installer.permanentWatchId())
+            installer.advance()
+            advanceUntilIdle()
+            assertEquals(FollowGlobal, target.sideloads.single().second[PermanentWatchId], "$stored")
+        }
     }
 
     @Test
@@ -387,6 +437,7 @@ class SideloadInstallerTest {
         val target = FakeTarget().apply {
             settings[appId to Network] = Allow
             settings[appId to Location] = Allow
+            settings[appId to PermanentWatchId] = Allow
         }
         val installer = installer(target)
         installer.offerApp { copied() }
@@ -395,6 +446,11 @@ class SideloadInstallerTest {
         assertNull(app.replaces)
         assertEquals(FollowGlobal, app.network)
         assertEquals(FollowGlobal, app.location)
+        assertNull(app.permanentWatchId)
+        installer.advance()
+        installer.advance()
+        advanceUntilIdle()
+        assertEquals(FollowGlobal, target.sideloads.single().second[PermanentWatchId])
     }
 
     @Test

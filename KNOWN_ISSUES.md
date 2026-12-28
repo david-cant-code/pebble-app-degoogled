@@ -184,37 +184,13 @@ A watchapp's file can name phone apps as its PebbleKit 2 companions. While
 PebbleKit 2 is on, which it is by default, those apps can exchange data with
 the watchapp, start and stop it, and add and remove its timeline pins; they
 also see which watchface or app is running and the watch's model and
-firmware, and get the watch's serial with what the watchapp sends (see
-"PebbleKit 2 companions receive the watch's real serial"). When the file
-comes from another app or from the Apps tab's Sideload App button, the last
-install step names those apps (the first ten, then a count) and asks you to
-confirm you understand, for all of them at once: you cannot keep the
-watchapp and refuse one of its companions. Installs from an app store,
-through Dev Connection, or of Gravel's own Notebook watch app show no such
-step. Closing this needs a confirmation for each named companion on every
-install path, which Gravel remembers.
-
-## PebbleKit 2 companions receive the watch's real serial
-
-**Status: open; upstream-inherited, and only companions that installed
-watchapps name receive it.**
-
-The `.pebblekit` provider's rows and the sender service's results give each
-calling package its own pseudonymous watch identifier, and the name column
-serves the advertised model name with its device-unique suffix stripped. The
-session's calls into a companion's listener service carry the real serial
-instead: when a watchapp opens, when it closes, and with each message from
-the watch, `PebbleKit2` passes `device.watchInfo.serial`, and pebblekit2
-1.1.0's `DefaultPebbleListenerConnector` takes a single watch identifier per
-call, not one per package. Two installed companions whose watchapps have opened
-while PebbleKit 2 was on therefore hold the same serial and can link the watch;
-the per-caller identifier keeps the serial only from a companion that
-receives no callback, which still shares the model-level columns (platform
-codename, board revision, firmware version) with every caller. The callbacks
-go only to the packages the running watchapp's appinfo names. Closing this
-means one listener connection per companion package, each passed that
-package's identifier; the sender already resolves both the identifier and
-the real serial, so companions that stored either keep working.
+firmware. When the file comes from another app or from the Apps tab's
+Sideload App button, the last install step names those apps (the first ten,
+then a count) and asks you to confirm you understand, for all of them at
+once: you cannot keep the watchapp and refuse one of its companions.
+Installs from an app store, through Dev Connection, or of Gravel's own
+Notebook watch app show no such step. Closing this needs a confirmation
+for each named companion on every install path, which Gravel remembers.
 
 ## A toggle flipped off and on across a session's start leaves it inert
 
@@ -634,6 +610,58 @@ which go through the system resolver. A lookup is itself outbound data: the
 queried name reaches the domain's nameserver, so an uncovered lookup is a
 low-bandwidth channel out. Whether a watchapp with Network off can cause a
 lookup has not been measured; measuring it comes first, then a decision.
+
+## A watchapp with internet access can still recognize you
+
+**Status: accepted; internet access is off by default.**
+
+Gravel gives each watchapp its own random IDs for your watch and account
+(`DESIGN_NOTES.md`, Watchapp IDs), so those IDs do not tell a developer
+that two of their apps run on the same watch. An app you allow online can
+still recognize you, and its developer may be able to link their apps, by:
+
+- the app's own IDs and what it saves, which stay the same each time it
+  runs. Removing the app does not clear them. An encrypted backup (from
+  Android 9) or a phone-to-phone transfer (from Android 12) carries them to
+  a new phone.
+- your IP address.
+- what it can read, for example the watch's model, color, language and
+  firmware version, health data the watch gives it, the phone's language,
+  time zone, screen size and graphics chip, your location if you allow it,
+  and what you enter in its settings.
+- the permanent watch ID, which an app gets while its Permanent watch ID
+  switch is on. Up to 0.5.2 Gravel gave apps this ID and the watch's
+  Bluetooth address. Developers who received them still have them, and
+  Gravel does not find every copy an app saved.
+
+Gravel does not clear everything the WebView keeps between apps: the list
+of browser details a site asked for stays. On an older Android System
+WebView more stays, so an app may also find data another one left
+(`DESIGN_NOTES.md`, Watchapp browser data).
+
+Sites also learn that you use Gravel. This comes from Android, not from
+Gravel: apps show web pages through a part of Android called WebView, and
+it tells sites the name of the app, whichever app that is
+(`X-Requested-With`; Chromium 153.0.8010.11,
+`aw_proxying_url_loader_factory.cc`, `SetRequestedWithHeader`).
+
+A button that gives an app new IDs is planned.
+
+## Google's WebView can send crash reports from Gravel
+
+**Status: open; an app cannot turn this off.**
+
+Watchapp code and settings pages run in Android's WebView. Gravel opts out
+of the WebView's usage metrics, but crash reports have no opt-out for
+apps: the WebView asks only whether the phone's user allows them (Chromium
+153.0.8010.11, `AwBrowserProcess.java`,
+`handleMinidumpsAndSetMetricsConsent`). On a phone with Google's WebView
+where sending usage and diagnostics to Google is on, a crash in the
+WebView can therefore send Google a report, which can hold parts of the
+crashed process's memory. With that phone setting off, the WebView deletes
+the reports instead. Chromium's open-source WebView answers that the user
+does not allow it (`PlatformServiceBridge.queryMetricsSetting`, same
+version). Gravel has not checked this on a phone with Google's WebView.
 
 ## Cleartext HTTP is blocked app-wide, breaking http-only watchapps
 
@@ -1799,7 +1827,7 @@ frames after setting the mark and keeps the mark for two frames after
 closing; on a slow phone, a screen recording already running as the tab
 opens or closes can still catch a frame of it.
 
-## A keyboard can ignore the Notebook's request not to learn
+## A keyboard can ignore Gravel's request not to learn
 
 **Status: accepted.**
 
@@ -1809,6 +1837,9 @@ history. Android leaves this to the keyboard ("the flag is not a
 guarantee, and some IMEs may not respect it", android16-release,
 `EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING`): a keyboard that ignores
 the request can keep words from notes, titles, folder names and tags.
+The self-hosted server dialog's fields ask the same, and its token field
+tells the keyboard it is a password field; a keyboard that ignores both
+can keep the token.
 
 ## The Notebook's text models are community quantizations
 

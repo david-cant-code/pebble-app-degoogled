@@ -84,6 +84,33 @@ class PbwChecksTest {
     }
 
     @Test
+    fun aFileNamesOnlyTheAppItsAppInfoDeclares() {
+        fun withUuid(uuid: String) = PbwApp(write(mapOf("appinfo.json" to appInfo.replace("$appId", uuid).toByteArray())))
+        val other = Uuid.parse("07e0d9cb-8957-4bf7-9d42-35bf47caadfe")
+        // Each file is read before the next one replaces it: PbwApp reads appinfo.json on first use.
+        withUuid("$appId").let {
+            assertTrue(it.namesApp(appId))
+            assertFalse(it.namesApp(other))
+        }
+        assertTrue(withUuid("$appId".uppercase()).namesApp(appId), "a capitalized uuid names the same app")
+        assertFalse(withUuid("not-a-uuid").namesApp(appId))
+        assertFalse(withUuid("").namesApp(appId))
+        val overCap = PbwApp(write(mapOf("appinfo.json" to (appInfo + " ".repeat(MAX_APPINFO_BYTES.toInt())).toByteArray())))
+        assertFailsWith<IllegalStateException> { overCap.namesApp(appId) }
+    }
+
+    @Test
+    fun aFilesCompanionsAreOnlyThoseOfTheAppItNames() {
+        fun withApps(apps: String) = PbwApp(
+            write(mapOf("appinfo.json" to appInfo.replace("}}", """},"companionApp":{"android":{"apps":[$apps]}}}""").toByteArray())),
+        )
+        val two = withApps("""{"package":"com.example.one"},{},{"package":"com.example.two"}""")
+        assertEquals(setOf("com.example.one", "com.example.two"), two.companionPackagesFor(appId))
+        assertEquals(emptySet(), two.companionPackagesFor(Uuid.parse("07e0d9cb-8957-4bf7-9d42-35bf47caadfe")))
+        assertEquals(emptySet(), PbwApp(write(mapOf("appinfo.json" to appInfo.toByteArray()))).companionPackagesFor(appId))
+    }
+
+    @Test
     fun anExtractedCodeCopyOverTheCapIsNotUsed() {
         val copy = File.createTempFile("pkjs-copy", ".js")
         try {

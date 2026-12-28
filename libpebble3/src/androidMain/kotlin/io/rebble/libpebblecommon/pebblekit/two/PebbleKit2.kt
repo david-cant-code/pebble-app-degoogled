@@ -1,6 +1,10 @@
 package io.rebble.libpebblecommon.pebblekit.two
 
+import android.content.Context
+import android.content.Intent
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.pebblekit.CompanionListener
+import com.anopticlabs.gravel.pebblekit.companionListener
 import io.rebble.libpebblecommon.ErrorTracker
 import io.rebble.libpebblecommon.WatchConfigFlow
 import io.rebble.libpebblecommon.connection.CompanionApp
@@ -13,6 +17,7 @@ import io.rebble.libpebblecommon.metadata.pbw.appinfo.PbwAppInfo
 import io.rebble.libpebblecommon.services.appmessage.AppMessageData
 import io.rebble.libpebblecommon.services.appmessage.AppMessageDictionary
 import io.rebble.libpebblecommon.services.appmessage.AppMessageResult
+import io.rebble.pebblekit2.common.PebbleKitIntents
 import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
 import io.rebble.pebblekit2.common.model.ReceiveResult
@@ -50,7 +55,7 @@ class PebbleKit2(
 ) : LibPebbleKoinComponent, CompanionApp {
     private val nextTransactionId = atomic(0)
     private val targetPackages = appInfo.companionApp?.android?.apps.orEmpty().mapNotNull { it.pkg }
-    private val connector = DefaultPebbleListenerConnector(getKoin().get(), targetPackages)
+    private val listener: CompanionListener<DefaultPebbleListenerConnector>? by lazy(::createListener)
     private val errorTracker: ErrorTracker = getKoin().get<ErrorTracker>()
     private val watchConfig: WatchConfigFlow = getKoin().get()
 
@@ -75,13 +80,12 @@ class PebbleKit2(
         runningScope = scope
 
         scope.launch {
-            val connectSuccess = connector.sendOnAppOpened(
-                uuid.toJavaUuid(),
-                WatchIdentifier(device.watchInfo.serial)
-            )
+            val listener = listener
+            val connectSuccess = listener != null &&
+                listener.connector.sendOnAppOpened(uuid.toJavaUuid(), WatchIdentifier(listener.watchId))
 
             if (connectSuccess) {
-                launchIncomingAppMessageHandler(scope, incomingAppMessages)
+                launchIncomingAppMessageHandler(listener, scope, incomingAppMessages)
             } else {
                 if (appInfo.companionApp?.android?.required != false) {
                     val appName = appInfo.shortName
@@ -116,12 +120,26 @@ class PebbleKit2(
 
         // Give the companion app a couple of seconds to clean up before closing the connection
         libpebbleScope.launch {
-            connector.sendOnAppClosed(uuid.toJavaUuid(), WatchIdentifier(device.watchInfo.serial))
+            val listener = listener ?: return@launch
+            listener.connector.sendOnAppClosed(uuid.toJavaUuid(), WatchIdentifier(listener.watchId))
             delay(5.seconds)
-            connector.close()
+            listener.connector.close()
         }
     }
 
+    private fun createListener(): CompanionListener<DefaultPebbleListenerConnector>? {
+        val context: Context = getKoin().get()
+        val identity: PebbleKitWatchIdentity = getKoin().get()
+        return companionListener(
+            companions = targetPackages,
+            hasListener = { pkg ->
+                val intent = Intent(PebbleKitIntents.RECEIVE_DATA).setPackage(pkg)
+                context.packageManager.queryIntentServices(intent, 0).isNotEmpty()
+            },
+            watchIdFor = { pkg -> identity.pseudonymFor(pkg, device.watchInfo.serial) },
+            connect = { packages -> DefaultPebbleListenerConnector(context, packages) },
+        )
+    }
 
     fun isAllowedToCommunicate(pkg: String): Boolean {
         return targetPackages.contains(pkg)
@@ -149,16 +167,20 @@ class PebbleKit2(
         }
     }
 
-    private fun launchIncomingAppMessageHandler(scope: CoroutineScope, messages: Flow<AppMessageData>) {
+    private fun launchIncomingAppMessageHandler(
+        listener: CompanionListener<DefaultPebbleListenerConnector>,
+        scope: CoroutineScope,
+        messages: Flow<AppMessageData>,
+    ) {
         incomingConsumer = messages.onEach { appMessageData ->
             try {
                 logger.d { "Got inbound AppMessage" }
 
                 val pebbleDictionary = appMessageData.data.toPebbleDictionary()
-                val result = connector.sendOnMessageReceived(
+                val result = listener.connector.sendOnMessageReceived(
                     uuid.toJavaUuid(),
                     pebbleDictionary,
-                    WatchIdentifier(device.watchInfo.serial)
+                    WatchIdentifier(listener.watchId)
                 )
 
                 if (result == ReceiveResult.Ack) {

@@ -66,6 +66,14 @@ interface LockerEntryRealDao : LockerEntryDao {
     """)
     suspend fun getAll(): List<LockerEntry>
 
+    // Gravel: removed apps' rows included; their saved data stays on the phone.
+    @Query("SELECT * FROM LockerEntryEntity WHERE userToken IS NOT NULL")
+    suspend fun getAllWithUserToken(): List<LockerEntry>
+
+    // Gravel
+    @Query("UPDATE LockerEntryEntity SET userToken = NULL WHERE userToken IS NOT NULL")
+    suspend fun clearUserTokens()
+
     @Transaction
     suspend fun insertOrReplaceAndOrder(entry: LockerEntry, syncLimit: Int) {
         insertOrReplace(entry)

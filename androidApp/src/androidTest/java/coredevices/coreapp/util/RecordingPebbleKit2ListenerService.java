@@ -9,8 +9,8 @@ import android.os.Parcel;
 import android.os.RemoteException;
 
 // The PebbleKit 2 listener service a companion app would export, declared by the test APK
-// under the library's RECEIVE_DATA_FROM_WATCH action. It reports every request's ACTION as a
-// broadcast and answers each request with an empty bundle, which the connector reads as
+// under the library's RECEIVE_DATA_FROM_WATCH action. It reports every request's ACTION and
+// WATCH_ID as a broadcast and answers each request with an empty bundle, which the connector reads as
 // success, so a session test can tell whether the app bound out and what it sent.
 //
 // A bound service of the test package runs in the test package's own process, which holds
@@ -29,9 +29,10 @@ public final class RecordingPebbleKit2ListenerService extends Service {
     private static final int TRANSACTION_REQUEST = IBinder.FIRST_CALL_TRANSACTION;
     private static final int TRANSACTION_ON_RESULT = IBinder.FIRST_CALL_TRANSACTION;
 
-    // Broadcast once per request the service received, carrying EXTRA_ACTION.
+    // Broadcast once per request the service received, carrying EXTRA_ACTION and EXTRA_WATCH_ID.
     public static final String ACTION_RECORDED = "coredevices.coreapp.test.PEBBLEKIT2_LISTENER_REQUEST";
     public static final String EXTRA_ACTION = "action";
+    public static final String EXTRA_WATCH_ID = "watchId";
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -45,7 +46,9 @@ public final class RecordingPebbleKit2ListenerService extends Service {
                 Bundle request = data.readInt() != 0 ? Bundle.CREATOR.createFromParcel(data) : new Bundle();
                 IBinder callback = data.readStrongBinder();
                 String action = request.getString("ACTION");
-                sendBroadcast(new Intent(ACTION_RECORDED).putExtra(EXTRA_ACTION, action == null ? "" : action));
+                sendBroadcast(new Intent(ACTION_RECORDED)
+                        .putExtra(EXTRA_ACTION, action == null ? "" : action)
+                        .putExtra(EXTRA_WATCH_ID, request.getString("WATCH_ID")));
                 if (reply != null) {
                     reply.writeNoException();
                 }

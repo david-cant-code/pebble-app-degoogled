@@ -2355,7 +2355,8 @@ fun rememberSettingsItemsState(navBarNav: NavBarNav?, snackbarDisplay: SnackbarD
                     topLevelType = TopLevelType.Phone,
                     section = Section.Debug,
                     action = { setShowCopyTokenDialog(true) },
-                    show = { loggedIn != null },
+                    // Gravel: the account token is derived per app, without a sign-in.
+                    show = { true },
                     isDebugSetting = true,
                 ),
                 basicSettingsActionItem(

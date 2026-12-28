@@ -4,19 +4,20 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import android.os.Handler
-import android.os.Looper
 import android.webkit.ValueCallback
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import com.anopticlabs.gravel.pkjs.WatchappBrowserData
+import com.anopticlabs.gravel.pkjs.genericUserAgent
+import com.anopticlabs.gravel.pkjs.settingsPageStoreName
+import com.anopticlabs.gravel.pkjs.useGenericUserAgent
 import com.anopticlabs.gravel.ui.RendererGoneAwareWebViewClient
 import com.multiplatform.webview.web.AccompanistWebChromeClient
 import com.multiplatform.webview.web.NativeWebView
@@ -39,9 +40,11 @@ internal actual fun webViewFactory(
     params: WebViewFactoryParam,
     uuid: Uuid
 ): NativeWebView = defaultWebViewFactory(params).apply {
+    WatchappBrowserData.useSettingsProfile(this)
+    useGenericUserAgent()
     // Don't store the webview state (which includes localstorage) in bundle - can be too large
     isSaveEnabled = false
-    val localStorageInterface = WebViewJSLocalStorageInterface("$uuid-config", AppContext(context)) {
+    val localStorageInterface = WebViewJSLocalStorageInterface(settingsPageStoreName(uuid), AppContext(context)) {
         runBlocking(Dispatchers.Main) {
             evaluateJavascript(
                 it,
@@ -53,6 +56,12 @@ internal actual fun webViewFactory(
     settings.domStorageEnabled = true
     settings.databasePath = Path(context.filesDir.path, "watchapp_settings/$uuid").toString()
 }
+
+internal actual fun settingsScreenOpened() = WatchappBrowserData.settingsScreenOpened()
+
+internal actual suspend fun clearEarlierSettingsPages(): Boolean = WatchappBrowserData.clearEarlierSettingsPages()
+
+internal actual fun settingsScreenClosed(pages: List<NativeWebView>) = WatchappBrowserData.settingsScreenClosed(pages)
 
 internal actual suspend fun restoreLocalStorage(webView: NativeWebView) {
     withContext(Dispatchers.Main) {
@@ -70,20 +79,16 @@ internal actual suspend fun restoreLocalStorage(webView: NativeWebView) {
 }
 
 @Composable
+internal actual fun rememberSettingsPageUserAgent(): String? {
+    val context = LocalContext.current
+    return remember { genericUserAgent(context) }
+}
+
+@Composable
 internal actual fun rememberPlatformWebViewParams(onRendererGone: () -> Unit): PlatformWebViewParams? {
     val context = LocalContext.current
     val stoppedMessage = stringResource(Res.string.webview_settings_page_stopped)
     val currentOnRendererGone by rememberUpdatedState(onRendererGone)
-    val goneView = remember { AtomicReference<WebView?>(null) }
-    DisposableEffect(Unit) {
-        onDispose {
-            // The view left composition with this screen (RendererGoneAwareWebViewClient has
-            // the constraint). The destroy is posted, so it runs after this disposal pass.
-            goneView.getAndSet(null)?.let { view ->
-                Handler(Looper.getMainLooper()).post { view.destroy() }
-            }
-        }
-    }
     val pending = remember { AtomicReference<ValueCallback<Array<Uri>>?>(null) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -93,8 +98,8 @@ internal actual fun rememberPlatformWebViewParams(onRendererGone: () -> Unit): P
     }
     return remember(launcher) {
         PlatformWebViewParams(
-            client = RendererGoneAwareWebViewClient { view, _ ->
-                goneView.set(view)
+            // settingsScreenClosed destroys the view once it has left the screen.
+            client = RendererGoneAwareWebViewClient { _, _ ->
                 Toast.makeText(context, stoppedMessage, Toast.LENGTH_LONG).show()
                 currentOnRendererGone()
             },

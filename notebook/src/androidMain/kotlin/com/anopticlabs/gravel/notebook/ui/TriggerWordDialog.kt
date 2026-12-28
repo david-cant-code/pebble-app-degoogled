@@ -18,6 +18,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.anopticlabs.gravel.notebook.R
 import com.anopticlabs.gravel.notebook.reminders.triggerWordToStore
+import com.anopticlabs.gravel.ui.NoKeyboardLearning
 
 /**
  * Turns quick reminder completion on with the typed word, explaining it first, or changes the word while it is on

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.IBinder
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.locker.companionPackagesFor
 import io.rebble.libpebblecommon.WatchConfigFlow
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.LibPebble
@@ -286,7 +287,7 @@ class PebbleSenderReceiver : BasePebbleSenderReceiver(), LibPebbleKoinComponent 
         }
 
         val lockerEntry = locker.getLockerApp(uuid.toKotlinUuid()).firstOrNull() ?: return false
-        val pbwInfo = PbwApp(
+        val pbw = PbwApp(
             lockerPBWCache.getPBWFileForApp(
                 lockerEntry.properties.id,
                 lockerEntry.properties.version.orEmpty(),
@@ -294,7 +295,7 @@ class PebbleSenderReceiver : BasePebbleSenderReceiver(), LibPebbleKoinComponent 
             )
         )
 
-        return pbwInfo.info.companionApp?.android?.apps.orEmpty().any { it.pkg == pkg }
+        return pkg in pbw.companionPackagesFor(lockerEntry.properties.id)
     }
 }
 

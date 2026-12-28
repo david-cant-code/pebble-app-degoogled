@@ -45,9 +45,12 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.anopticlabs.gravel.pkjs.DeniedPkjsNotice
+import com.anopticlabs.gravel.pkjs.PERMANENT_WATCH_ID
+import com.anopticlabs.gravel.pkjs.PermanentWatchIdSwitch
 import com.anopticlabs.gravel.pkjs.deniedPkjsNotice
 import com.anopticlabs.gravel.pkjs.deniedPkjsSwitchApplies
 import com.anopticlabs.gravel.pkjs.networkDenyEnforcement
+import com.anopticlabs.gravel.pkjs.permanentWatchIdSetting
 import com.anopticlabs.gravel.ui.KnownIssuesLink
 import coredevices.util.KnownIssue
 import coredevices.pebble.rememberLibPebble
@@ -247,7 +250,8 @@ fun WatchappPermissionsScreen(nav: NavBarNav, topBarParams: TopBarParams) {
         }
         items(apps, key = { it.properties.id.toString() }) { app ->
             WatchappPermissionListRow(
-                app = app,
+                uuid = app.properties.id,
+                title = app.properties.title,
                 libPebble = libPebble,
                 onClick = {
                     // Reuse the app's own detail page, which hosts the per-app controls.
@@ -294,7 +298,7 @@ private const val CLASSIC_PEBBLEKIT_INFO =
         "off. Notifications, replies and dictation do not use PebbleKit and work either way."
 
 @Composable
-private fun DescribedToggle(
+internal fun DescribedToggle(
     label: String,
     description: String,
     checked: Boolean,
@@ -331,26 +335,33 @@ private fun GlobalDefaultToggle(
     }
 }
 
+/** [WatchappPermissionRow] with the app's stored settings. */
 @Composable
-private fun WatchappPermissionListRow(
-    app: LockerWrapper.NormalApp,
+fun WatchappPermissionListRow(
+    uuid: Uuid,
+    title: String,
     libPebble: LibPebble,
     onClick: () -> Unit,
 ) {
-    val uuid = app.properties.id
     val network by libPebble.watchappPermissionGranted(uuid, LockerAppPermissionType.Network)
         .collectAsState(false)
     val location by libPebble.watchappPermissionGranted(uuid, LockerAppPermissionType.Location)
         .collectAsState(false)
-    WatchappPermissionRow(app.properties.title, network, location, onClick)
+    val permanentWatchId by libPebble.watchappPermissionGranted(uuid, LockerAppPermissionType.PermanentWatchId)
+        .collectAsState(false)
+    WatchappPermissionRow(title, network, location, permanentWatchId, onClick)
 }
 
-/** One app in the list: its title, ending in "..." when too long, and its two permission states. */
+/**
+ * One app in the list: its title, ending in "..." when too long, its two permission states, and its permanent watch ID
+ * while that is on.
+ */
 @Composable
 fun WatchappPermissionRow(
     title: String,
     network: Boolean,
     location: Boolean,
+    permanentWatchId: Boolean,
     onClick: () -> Unit,
 ) {
     Row(
@@ -371,6 +382,7 @@ fun WatchappPermissionRow(
                     append(if (network) "On" else "Off")
                     append("   •   Location: ")
                     append(if (location) "On" else "Off")
+                    if (permanentWatchId) append("   •   $PERMANENT_WATCH_ID: On")
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -383,7 +395,8 @@ fun WatchappPermissionRow(
 /**
  * Shared per-app permission controls, embedded on an app's detail page. Renders the two
  * tri-state selectors (Default / Allow / Deny) plus a disclosure of what they cover: the app's
- * PebbleKit JS, not a separate companion app. [WatchappPermissionsScreen] deliberately reuses
+ * PebbleKit JS, not a separate companion app; and its permanent watch ID switch, which has no
+ * default for all apps. [WatchappPermissionsScreen] deliberately reuses
  * the app detail page rather than duplicating these controls.
  */
 @Composable
@@ -402,7 +415,8 @@ fun WatchappPermissionControls(uuid: Uuid, modifier: Modifier = Modifier) {
                 "these control what that code can reach. They do not cover a separate " +
                 "companion app on your phone, which uses its own Android permissions. " +
                 "Turning internet off can stop features that need it, such as third-party " +
-                "weather, from working.",
+                "weather, from working. With internet on, the app can send its developer anything " +
+                "it has saved, so the developer can recognize you each time the app connects.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 12.dp),
@@ -452,6 +466,15 @@ fun WatchappPermissionControls(uuid: Uuid, modifier: Modifier = Modifier) {
             label = "Location",
             libPebble = libPebble,
         )
+        Spacer(Modifier.height(8.dp))
+        val scope = rememberCoroutineScope()
+        val permanentWatchId by libPebble.watchappPermissionGranted(uuid, LockerAppPermissionType.PermanentWatchId)
+            .collectAsState(false)
+        PermanentWatchIdSwitch(permanentWatchId) { on ->
+            scope.launch {
+                libPebble.setWatchappPermission(uuid, LockerAppPermissionType.PermanentWatchId, permanentWatchIdSetting(on))
+            }
+        }
     }
 }
 

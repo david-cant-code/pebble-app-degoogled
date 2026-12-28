@@ -4,10 +4,12 @@
 
 [<img src="https://img.shields.io/f-droid/v/com.anopticlabs.gravel" alt="F-Droid version" hspace="13">](https://f-droid.org/packages/com.anopticlabs.gravel/)
 
-Gravel is a companion app for Pebble watches that runs fully featured
-without Google Play services or Firebase, for GrapheneOS, LineageOS, and
-similar phones, with as little telemetry as technically possible and a
-security posture tightened beyond upstream's defaults.
+Gravel is a companion app for Pebble watches that runs without Google Play
+services or Firebase, for GrapheneOS, LineageOS, and similar phones, with
+no telemetry and a security posture tightened beyond upstream's defaults.
+Because of its privacy and security changes, some watchfaces and apps may
+not work the way they do with the official app;
+[what to check](#when-a-watchface-or-app-doesnt-work) is below.
 
 Gravel is an **unofficial, Android-only fork** of the
 [Pebble mobile app by Core Devices](https://github.com/coredevices/mobileapp).
@@ -37,6 +39,26 @@ De-google work is completed, all telemetry is removed. What remains is polish an
 - [x] Recording into the Notebook from a Pebble Index 01 ring (early beta)
 - [x] F-Droid inclusion (listing live)
 
+## When a watchface or app doesn't work
+
+Some watchfaces and apps expect things that Gravel turns off or changes.
+The first three are settings you can change:
+
+- **Internet access and Location**, on the app's page in the Apps tab, are
+  off by default. Third-party weather, settings pages and anything else an
+  app gets online need Internet access.
+- **Classic PebbleKit**, in Settings > Apps > Watch App Permissions, is off
+  by default. Companion apps made for the original Pebble phone app need it.
+- **Permanent watch ID**, on the app's page, is off by default. Each app
+  gets its own random ID for your watch, so an app may treat your watch as a
+  new one and ask you to set it up or sign in again. Turning this on gives
+  that one app the permanent ID the official app gives it. It might help,
+  and it weakens your privacy.
+- **Plain http:// connections** are blocked, with no switch. An app or
+  settings page that needs one fails.
+
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md) lists other limits.
+
 ## Goals
 
 - **No Google Play services / Firebase.** Everything the watch needs must
@@ -49,7 +71,10 @@ De-google work is completed, all telemetry is removed. What remains is polish an
   firmware-diagnostics relay are removed. Upstream's battery-analytics
   screen is a server-rendered page fed by that relay, so it has no data
   source in Gravel and its entry points are disabled; usable battery
-  analytics would need a local, on-device reimplementation. The services
+  analytics would need a local, on-device reimplementation. Outside the
+  app's control: on a phone with Google's WebView, the WebView can send
+  Google its own crash reports if the phone's usage and diagnostics
+  setting allows it (see `KNOWN_ISSUES.md`). The services
   the app talks to are built into it, with three exceptions you control:
   an app store source you add yourself is fetched from the host you
   entered, with no store search sent to it;
@@ -87,6 +112,10 @@ De-google work is completed, all telemetry is removed. What remains is polish an
     then depend on a single layer, in that WebView, instead of two; a switch
     under Watch App Permissions stops that code from running. With an
     older WebView, that code does not run (see `KNOWN_ISSUES.md`).
+  - Each watchapp gets its own random IDs for your watch and account.
+    Upstream makes them from the watch's serial number or your account, and
+    a developer's store apps share them. An app with internet access can
+    still recognize you by what it saves itself (see `KNOWN_ISSUES.md`).
   - The app's other exported Android interfaces are authorization-gated or
     removed, apart from the main screen, which takes links and files from
     any app (`DESIGN_NOTES.md`, Files and links from other apps).

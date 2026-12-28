@@ -32,6 +32,10 @@
              device: a restored copy could only be quarantined, and its own backup feature is
              the way that data moves. -->
         <exclude domain="file" path="notebook" />
+        <!-- The no-backup directory: "root" is the app's data directory and that directory is
+             no_backup inside it (android16-release, FullBackup.BackupScheme,
+             ContextImpl.getNoBackupFilesDir). -->
+        <exclude domain="root" path="no_backup" />
     </cloud-backup>
     <device-transfer>
         <!-- No quota applies here, but the weights are re-downloadable and would only slow a
@@ -42,5 +46,7 @@
         <exclude domain="file" path="debug-captures" />
         <!-- Notebook data: the key does not transfer with the files, see cloud-backup. -->
         <exclude domain="file" path="notebook" />
+        <!-- The no-backup directory, see cloud-backup. -->
+        <exclude domain="root" path="no_backup" />
     </device-transfer>
 </data-extraction-rules>

@@ -1,5 +1,6 @@
 package com.anopticlabs.gravel.accessibility
 
+import androidx.compose.ui.test.onNodeWithText
 import com.anopticlabs.gravel.install.AppInstallStep
 import com.anopticlabs.gravel.install.IncomingCopy
 import com.anopticlabs.gravel.install.InstalledApp
@@ -7,6 +8,7 @@ import com.anopticlabs.gravel.install.LanguageWatch
 import com.anopticlabs.gravel.install.SideloadInstallDialogs
 import com.anopticlabs.gravel.install.SideloadInstaller
 import com.anopticlabs.gravel.install.SideloadTarget
+import com.anopticlabs.gravel.pkjs.PERMANENT_WATCH_ID
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.locker.PermissionSetting
 import io.rebble.libpebblecommon.metadata.pbw.appinfo.AndroidCompanionAppInstance
@@ -43,9 +45,14 @@ class SideloadInstallDrawnTextTest(check: DrawnCheck) {
     @get:Rule
     val drawn = DrawnText(check)
 
-    private class Target(private val replaces: InstalledApp? = null, private val classic: Boolean = false) : SideloadTarget {
+    private class Target(
+        private val replaces: InstalledApp? = null,
+        private val classic: Boolean = false,
+        private val permanentWatchId: Boolean = false,
+    ) : SideloadTarget {
         override suspend fun installedApp(id: Uuid) = replaces
-        override suspend fun permissionSetting(id: Uuid, type: LockerAppPermissionType) = PermissionSetting.Deny
+        override suspend fun permissionSetting(id: Uuid, type: LockerAppPermissionType) =
+            if (permanentWatchId && type == LockerAppPermissionType.PermanentWatchId) PermissionSetting.Allow else PermissionSetting.Deny
         override fun classicPebbleKitOn() = classic
         override suspend fun sideload(file: Path, permissions: Map<LockerAppPermissionType, PermissionSetting>) = true
         override fun languageWatch() = LanguageWatch("watch", "Pebble Time 2 on the left wrist")
@@ -96,6 +103,15 @@ class SideloadInstallDrawnTextTest(check: DrawnCheck) {
     fun permissions() {
         val installer = installerAt(AppInstallStep.Permissions, Target(InstalledApp("Weather Station Pro", "11.0")))
         drawn.setContent { SideloadInstallDialogs(installer) }
+        drawn.assertReadable()
+    }
+
+    @Test
+    fun permissionsOfAnAppWithItsPermanentWatchIdOn() {
+        val target = Target(InstalledApp("Weather Station Pro", "11.0"), permanentWatchId = true)
+        val installer = installerAt(AppInstallStep.Permissions, target)
+        drawn.setContent { SideloadInstallDialogs(installer) }
+        drawn.compose.onNodeWithText(PERMANENT_WATCH_ID).assertExists()
         drawn.assertReadable()
     }
 

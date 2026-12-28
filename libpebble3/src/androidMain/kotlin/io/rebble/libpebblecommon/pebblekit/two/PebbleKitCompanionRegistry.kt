@@ -1,6 +1,7 @@
 package io.rebble.libpebblecommon.pebblekit.two
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.locker.companionPackagesFor
 import io.rebble.libpebblecommon.connection.LockerApi
 import io.rebble.libpebblecommon.di.LibPebbleCoroutineScope
 import io.rebble.libpebblecommon.disk.pbw.PbwApp
@@ -92,23 +93,21 @@ class PebbleKitCompanionRegistry(
 
     private fun scanCachedPbws(installed: Set<Uuid>): Map<String, Set<String>> = buildMap {
         cachedPbws().forEach { path ->
-            // A corrupt or partially written PBW must not take down the whole scan, which would
-            // revoke access for every other companion app on the device.
-            val info = runCatching { PbwApp(path).info }
-                .onFailure { logger.w(it) { "Skipping unreadable PBW ${path.name}" } }
-                .getOrNull() ?: return@forEach
-
             // A cached file whose watchapp is not in the locker grants nothing: web-sync
             // removal marks the row deleted without deleting the file, so membership has to be
             // enforced here rather than assumed from cache hygiene.
-            val uuid = Uuid.parseOrNull(info.uuid) ?: return@forEach
-            if (uuid !in installed) return@forEach
+            val app = LockerPBWCache.appIdOf(path) ?: return@forEach
+            if (app !in installed) return@forEach
 
-            val packages = info.companionApp?.android?.apps.orEmpty().mapNotNull { it.pkg }.toSet()
+            // A corrupt or partially written PBW must not take down the whole scan, which would
+            // revoke access for every other companion app on the device.
+            val packages = runCatching { PbwApp(path).companionPackagesFor(app) }
+                .onFailure { logger.w(it) { "Skipping unreadable PBW ${path.name}" } }
+                .getOrNull().orEmpty()
             if (packages.isEmpty()) return@forEach
 
             // The cache can hold several versions of one watchapp, so merge rather than replace.
-            merge(info.uuid.lowercase(), packages) { existing, new -> existing + new }
+            merge(app.toString(), packages) { existing, new -> existing + new }
         }
     }
 

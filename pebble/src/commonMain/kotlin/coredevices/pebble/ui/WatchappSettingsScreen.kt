@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.pkjs.SettingsPageSession
 import com.multiplatform.webview.request.RequestInterceptor
 import com.multiplatform.webview.request.WebRequest
 import com.multiplatform.webview.request.WebRequestInterceptResult
@@ -41,13 +42,9 @@ import coredevices.pebble.rememberLibPebble
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.decodeURLPart
-import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -59,9 +56,10 @@ private const val URL_DATA_PREFIX = "data:text/html;charset=utf-8,"
 // TransactionTooLargeException if passed as a navigation route argument. Store it here
 // in memory instead, keyed by watchIdentifier.
 internal object WatchappSettingsUrlCache {
-    private val urls = mutableMapOf<String, String>()
-    fun put(watchIdentifier: String, url: String) { urls[watchIdentifier] = url }
-    fun get(watchIdentifier: String): String? = urls[watchIdentifier]
+    // Gravel: with the app whose session gave the URL.
+    private val urls = mutableMapOf<String, Pair<Uuid, String>>()
+    fun put(watchIdentifier: String, app: Uuid, url: String) { urls[watchIdentifier] = app to url }
+    fun get(watchIdentifier: String): Pair<Uuid, String>? = urls[watchIdentifier]
     fun remove(watchIdentifier: String) { urls.remove(watchIdentifier) }
 }
 internal expect fun webViewFactory(
@@ -72,48 +70,42 @@ internal expect fun webViewFactory(
 internal expect suspend fun restoreLocalStorage(webView: NativeWebView)
 internal expect fun persistLocalStorage(webView: NativeWebView)
 
+// Gravel: clears what the WebView keeps for settings pages before a page loads and after it closes (limits:
+// DESIGN_NOTES.md, "Watchapp browser data").
+internal expect fun settingsScreenOpened()
+internal expect suspend fun clearEarlierSettingsPages(): Boolean
+internal expect fun settingsScreenClosed(pages: List<NativeWebView>)
+
+// Gravel: the page's browser string. The library sets the state's on the view after webViewFactory.
+@Composable
+internal expect fun rememberSettingsPageUserAgent(): String?
+
 // onRendererGone runs on the main thread once the page's renderer process has exited.
 @Composable
 internal expect fun rememberPlatformWebViewParams(onRendererGone: () -> Unit): PlatformWebViewParams?
 
 private val logger = Logger.withTag("WatchappSettingsScreen")
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun WatchappSettingsScreen(
     coreNav: CoreNav,
     watchIdentifier: String,
     title: String,
 ) {
-    val url = remember(watchIdentifier) {
-        normalizeWatchappSettingsUrl(WatchappSettingsUrlCache.get(watchIdentifier) ?: "")
-    }
+    val cached = remember(watchIdentifier) { WatchappSettingsUrlCache.get(watchIdentifier) }
+    val pageApp = cached?.first
+    val url = remember(cached) { normalizeWatchappSettingsUrl(cached?.second ?: "") }
     DisposableEffect(watchIdentifier) {
         onDispose { WatchappSettingsUrlCache.remove(watchIdentifier) }
     }
     Box(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
         val libPebble = rememberLibPebble()
-        val pkjsSessionFlow = remember(watchIdentifier) {
-            libPebble.watches
-                .flatMapLatest { watches ->
-                    watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull { watch ->
-                        watch.identifier.asString == watchIdentifier
-                    }?.currentPKJSSession ?: emptyFlow()
-                }
-        }
-        val pkjsSession by pkjsSessionFlow.collectAsState(null)
-        // Close the screen if the PKJS session we opened settings for ends or is
-        // replaced — otherwise the webviewclosed event would route to a different
-        // app's session.
-        var originalSessionUuid by remember { mutableStateOf<Uuid?>(null) }
-        LaunchedEffect(pkjsSession?.uuid) {
-            val currentUuid = pkjsSession?.uuid
-            if (originalSessionUuid == null) {
-                if (currentUuid != null) originalSessionUuid = currentUuid
-            } else if (currentUuid != originalSessionUuid) {
-                logger.d {
-                    "PKJS session changed (was $originalSessionUuid, now $currentUuid); closing settings"
-                }
+        val session = remember(watchIdentifier) { SettingsPageSession(libPebble.watches, watchIdentifier, pageApp) }
+        val pageSession by session.changes.collectAsState(session.current)
+        val sessionGone = pageSession == null
+        LaunchedEffect(sessionGone) {
+            if (sessionGone) {
+                logger.d { "No PKJS session for the settings page of $pageApp; closing settings" }
                 withContext(Dispatchers.Main) {
                     coreNav.goBack()
                 }
@@ -125,15 +117,27 @@ fun WatchappSettingsScreen(
                 coreNav.goBack()
             },
         )
+        val userAgent = rememberSettingsPageUserAgent()
         val state = rememberWebViewState(url) {
+            customUserAgentString = userAgent
             androidWebSettings.domStorageEnabled = true
             iOSWebSettings.isInspectable = true
+        }
+        // A session that restarts while the screen fades out makes a second page.
+        val pages = remember { mutableListOf<NativeWebView>() }
+        DisposableEffect(Unit) {
+            settingsScreenOpened()
+            onDispose { settingsScreenClosed(pages) }
+        }
+        var earlierPagesCleared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            if (clearEarlierSettingsPages()) earlierPagesCleared = true else coreNav.goBack()
         }
         val interceptor = remember {
             SettingsRequestInterceptor(
                 onSuccess = { data ->
                     runCatching { state.nativeWebView }.getOrNull()?.let { persistLocalStorage(it) }
-                    pkjsSession?.triggerOnWebviewClosed(data) ?: run {
+                    pageSession?.triggerOnWebviewClosed(data) ?: run {
                         logger.w { "No PKJS session found for $watchIdentifier, cannot handle webview close" }
                     }
                     withContext(Dispatchers.Main) {
@@ -179,13 +183,13 @@ fun WatchappSettingsScreen(
                 )
             }
         ) { paddingValues ->
-            pkjsSession?.uuid?.let { uuid ->
+            pageSession?.uuid?.takeIf { earlierPagesCleared }?.let { uuid ->
                 WebView(
                     state = state,
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
                     navigator = navigator,
                     platformWebViewParams = platformWebViewParams,
-                    factory = { webViewFactory(it, uuid) }
+                    factory = { webViewFactory(it, uuid).also(pages::add) }
                 )
             }
         }
@@ -204,12 +208,13 @@ internal fun normalizeWatchappSettingsUrl(url: String): String {
     }.buildString()
 }
 
-private class SettingsRequestInterceptor(
+internal class SettingsRequestInterceptor(
     private val onError: suspend () -> Unit,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
     private val onSuccess: suspend (String) -> Unit,
 ) : RequestInterceptor {
     private val PREFIX = "pebblejs://close" // non-compliant intercept for close, because some apps just use "close"
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private var closed = false
 
     override fun onInterceptUrlRequest(
         request: WebRequest,
@@ -218,13 +223,19 @@ private class SettingsRequestInterceptor(
         if (!request.url.startsWith(PREFIX)) {
             return WebRequestInterceptResult.Allow
         }
+        // Gravel: a close saves the page's localStorage and empties it, so a second one would save it empty.
+        if (closed) return WebRequestInterceptResult.Reject
+        closed = true
 
         // Matches PREFIX followed by #, /, or /? 
         // Ideally all apps would send pebblejs://close#param1=value1&param2=value2 but it's not the case.
         // The original Pebble Technology Corp App did deviate from the official spec and handled these wrong cases too.
         val closeUrlRegex = Regex("""^pebblejs://close(?:#|/\?|/)(.*)$""")
 
-        val data = closeUrlRegex.find(request.url)?.groupValues?.get(1)?.decodeURLPart()
+        // Gravel: decodeURLPart throws on a % that starts no escape (ktor 3.5.1, Codecs.kt, decodeImpl);
+        // such data goes to the app as it came.
+        val data = closeUrlRegex.find(request.url)?.groupValues?.get(1)
+            ?.let { runCatching { it.decodeURLPart() }.getOrDefault(it) }
         if (data?.isNotEmpty() == true) {
             scope.launch {
                 delay(10)

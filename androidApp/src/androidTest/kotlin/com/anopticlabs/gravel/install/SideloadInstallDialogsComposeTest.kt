@@ -9,9 +9,13 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.RootMatchers.isDialog
@@ -36,8 +40,8 @@ import kotlin.test.assertNull
 import kotlin.uuid.Uuid
 
 /**
- * The install steps' confirm buttons as drawn: each ignores taps until half a second after its step appears in a
- * focused window.
+ * The install steps as drawn: each confirm button ignores taps until half a second after its step appears in a focused
+ * window, and the access step holds the permanent watch ID switch of an app that has it on.
  *
  * Run with:
  * adb shell am instrument -w -r -e class \
@@ -49,10 +53,14 @@ class SideloadInstallDialogsComposeTest {
     @get:Rule
     val compose = createComposeRule()
 
-    private class Target : SideloadTarget {
+    private class Target(
+        private val replaces: InstalledApp? = null,
+        private val granted: LockerAppPermissionType? = null,
+    ) : SideloadTarget {
         var sideloads = 0
-        override suspend fun installedApp(id: Uuid): InstalledApp? = null
-        override suspend fun permissionSetting(id: Uuid, type: LockerAppPermissionType) = PermissionSetting.FollowGlobal
+        override suspend fun installedApp(id: Uuid): InstalledApp? = replaces
+        override suspend fun permissionSetting(id: Uuid, type: LockerAppPermissionType) =
+            if (type == granted) PermissionSetting.Allow else PermissionSetting.FollowGlobal
         override fun classicPebbleKitOn() = false
         override suspend fun sideload(file: Path, permissions: Map<LockerAppPermissionType, PermissionSetting>): Boolean {
             sideloads++
@@ -107,6 +115,21 @@ class SideloadInstallDialogsComposeTest {
         compose.onNodeWithText("Install").performClick()
         assertNull(installer.pending.value)
         assertEquals(1, target.sideloads)
+    }
+
+    @Test
+    fun theReplacedAppsPermanentWatchIdCanBeTurnedOffAndOnInItsStep() {
+        val target = Target(InstalledApp("Clock", "0.9"), LockerAppPermissionType.PermanentWatchId)
+        val installer = SideloadInstaller(target, CoroutineScope(Dispatchers.Unconfined), { info }, Dispatchers.Unconfined, { null })
+        installer.offerApp { IncomingCopy.Copied(Path("/nonexistent/compose-test.pbw")) }
+        installer.next(AppInstallStep.Confirm)
+        compose.setContent { SideloadInstallDialogs(installer) }
+        fun chosen() = (installer.pending.value as PendingApp).permanentWatchId
+
+        compose.onNode(isToggleable()).performScrollTo().assertIsOn().performClick()
+        assertEquals(PermissionSetting.FollowGlobal, chosen())
+        compose.onNode(isToggleable()).assertIsOff().performClick()
+        assertEquals(PermissionSetting.Allow, chosen())
     }
 
     @Test

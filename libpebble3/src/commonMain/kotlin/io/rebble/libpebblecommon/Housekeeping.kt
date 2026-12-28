@@ -1,7 +1,9 @@
 package io.rebble.libpebblecommon
 
+import com.anopticlabs.gravel.pkjs.SavedWatchappIds
 import io.rebble.libpebblecommon.database.BlobDbDatabaseManager
 import io.rebble.libpebblecommon.database.dao.HealthDao
+import io.rebble.libpebblecommon.database.dao.LockerEntryRealDao
 import io.rebble.libpebblecommon.database.dao.NotificationDao
 import io.rebble.libpebblecommon.di.LibPebbleCoroutineScope
 import kotlinx.coroutines.delay
@@ -17,8 +19,12 @@ class Housekeeping(
     private val notificationConfigFlow: NotificationConfigFlow,
     private val clock: Clock,
     private val blodDbDatabaseManager: BlobDbDatabaseManager,
+    private val savedWatchappIds: SavedWatchappIds,
+    private val lockerEntryDao: LockerEntryRealDao,
 ) {
     fun init() {
+        // Gravel
+        libPebbleCoroutineScope.launch { savedWatchappIds.dropRebbleTimelineTokens(lockerEntryDao) }
         libPebbleCoroutineScope.launch {
             blodDbDatabaseManager.deleteSyncRecordsForStaleDevices()
             while (true) {

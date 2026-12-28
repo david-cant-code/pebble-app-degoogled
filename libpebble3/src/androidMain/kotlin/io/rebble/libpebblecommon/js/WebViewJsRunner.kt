@@ -33,9 +33,12 @@ import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.pkjs.DENY_HOST_PAGE_URL
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.PkjsRequestPlan
+import com.anopticlabs.gravel.pkjs.SavedWatchappIds
+import com.anopticlabs.gravel.pkjs.WatchappBrowserData
 import com.anopticlabs.gravel.pkjs.planPkjsRequest
 import com.anopticlabs.gravel.pkjs.shouldRunPkjs
 import com.anopticlabs.gravel.pkjs.toWebResourceResponse
+import com.anopticlabs.gravel.pkjs.useGenericUserAgent
 import io.rebble.libpebblecommon.NotificationConfigFlow
 import io.rebble.libpebblecommon.connection.AppContext
 import io.rebble.libpebblecommon.connection.LibPebble
@@ -90,6 +93,7 @@ class WebViewJsRunner(
     notificationConfigFlow: NotificationConfigFlow,
     private val watchappPermissions: WatchappPermissionResolver,
     private val networkDenyEnforcement: NetworkDenyEnforcement,
+    private val savedWatchappIds: SavedWatchappIds,
 ): JsRunner(appInfo, lockerEntry, jsPath, device, urlOpenRequests), LibPebbleKoinComponent {
     private val context = appContext.context
 
@@ -391,6 +395,7 @@ class WebViewJsRunner(
         }
         webView = WebView(context).also {
             it.setWillNotDraw(true)
+            it.useGenericUserAgent()
             val settings = it.settings
             settings.javaScriptEnabled = true
             settings.allowFileAccess = true
@@ -481,6 +486,15 @@ class WebViewJsRunner(
         val switchOn = libPebble.config.value.watchConfig.deniedPkjsWithoutPrimaryLayer
         if (!shouldRunPkjs(hasPkjs = true, networkAllowed, networkDenyEnforcement, switchOn)) {
             logger.w { "Not loading ${appInfo.longName} (${appInfo.uuid}): Network is denied, the primary deny layer is not active and the switch is off or does not apply" }
+            return
+        }
+        // Gravel: before the app load, so the app's code finds its saved data under the IDs this session gives it.
+        val watchToken = withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() }
+        savedWatchappIds.updateForSession(lockerEntry, appInfo.uuid, device.watchInfo.serial, watchToken)
+        // Gravel: before the app load, to delete what other apps' code left in the WebView (limits: DESIGN_NOTES.md,
+        // "Watchapp browser data").
+        if (!WatchappBrowserData.clearBeforeSession()) {
+            logger.e { "Not loading ${appInfo.longName} (${appInfo.uuid}): what earlier sessions left in the WebView was not cleared" }
             return
         }
         // Below the gate's return, so a session refused there installs no override
@@ -808,7 +822,8 @@ class WebViewJsRunner(
     }
 
     override suspend fun signalReady() {
-        val readyDeviceIds = listOf(device.identifier.asString)
+        // Gravel: the app's watch token, where upstream sends the watch's Bluetooth address.
+        val readyDeviceIds = listOf(withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() })
         val readyJson = Json.encodeToString(readyDeviceIds)
         withContext(Dispatchers.Main) {
             evaluateInPage("window.signalReady(${readyJson})")
