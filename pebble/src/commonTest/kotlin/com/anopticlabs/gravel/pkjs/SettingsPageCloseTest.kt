@@ -37,6 +37,14 @@ class SettingsPageCloseTest {
     }
 
     @Test
+    fun dataThatCannotBeDecodedIsReportedAsItCame() = runTest {
+        for (data in listOf("100%", "%u00e9", "50% off")) {
+            assertEquals(listOf(reject) to listOf(data), request("pebblejs://close#$data"))
+        }
+        assertEquals(listOf(reject) to listOf("100%"), request("pebblejs://close#100%25"))
+    }
+
+    @Test
     fun anotherLinkBeforeTheCloseIsAllowedAndDoesNotCount() = runTest {
         assertEquals(
             listOf(WebRequestInterceptResult.Allow, reject) to listOf("one"),

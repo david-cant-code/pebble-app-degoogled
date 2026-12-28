@@ -226,7 +226,10 @@ internal class SettingsRequestInterceptor(
         // The original Pebble Technology Corp App did deviate from the official spec and handled these wrong cases too.
         val closeUrlRegex = Regex("""^pebblejs://close(?:#|/\?|/)(.*)$""")
 
-        val data = closeUrlRegex.find(request.url)?.groupValues?.get(1)?.decodeURLPart()
+        // Gravel: decodeURLPart throws on a % that starts no escape (ktor 3.5.1, Codecs.kt, decodeImpl);
+        // such data goes to the app as it came.
+        val data = closeUrlRegex.find(request.url)?.groupValues?.get(1)
+            ?.let { runCatching { it.decodeURLPart() }.getOrDefault(it) }
         if (data?.isNotEmpty() == true) {
             scope.launch {
                 delay(10)
