@@ -7,9 +7,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * Where watchapp IDs come from (DESIGN_NOTES, "Watchapp IDs"), checked as text: the binding and the debug item that
- * copies an account token are in upstream-owned files, and the tests that run the binding and read the secret's
- * directory need a phone.
+ * Where watchapp IDs come from and go (DESIGN_NOTES, "Watchapp IDs"), checked as text: the binding, the ready event and
+ * the debug item that copies an account token are in upstream-owned files, and the tests that run the first two and
+ * read the secret's directory need a phone.
  */
 class WatchappIdsSentinelTest {
     private val pkjs = "libpebble3/src/androidMain/kotlin/com/anopticlabs/gravel/pkjs"
@@ -33,6 +33,70 @@ class WatchappIdsSentinelTest {
         for (edit in listOf("// $binding\n    $other", "$binding\n    $other", other)) {
             assertFalse(bindsThisInstallsIdsAlone(module.replace(binding, edit)), edit)
         }
+    }
+
+    private val runner by lazy {
+        TrackedTree.file("libpebble3/src/androidMain/kotlin/io/rebble/libpebblecommon/js/WebViewJsRunner.kt").readText()
+    }
+
+    private val tokenCall =
+        """jsTokenUtil\s*\.\s*getWatchToken\(\s*(?:uuid\s*=\s*)?Uuid\.parse\(appInfo\.uuid\)\s*,\s*(?:watchInfo\s*=\s*)?device\.watchInfo\s*,?\s*\)"""
+    private val idsAreTheToken = Regex("""val\s+readyDeviceIds\s*=\s*listOf\(\s*$tokenCall\s*,?\s*\)[ \t]*\n""")
+    private val idsAreEncoded = Regex("""val\s+readyJson\s*=\s*Json\.encodeToString\(\s*readyDeviceIds\s*\)[ \t]*\n""")
+    private val jsonIsSent = Regex("""evaluateInPage\(\s*"window\.signalReady\(\$\{readyJson\}\)"\s*\)""")
+    private val hardwareId = Regex("""\b(btAddress|identifier|serial)\b""")
+
+    /** What signalReady's text gets wrong, line comments left out; empty when the page is sent the app's watch token alone. */
+    private fun readyEventProblems(source: String): List<String> {
+        val body = Regex("""override suspend fun signalReady\(\) \{\n(.*?)\n    \}""", RegexOption.DOT_MATCHES_ALL)
+            .find(source)?.groupValues?.get(1)?.withoutLineComments()
+            ?: return listOf("WebViewJsRunner no longer overrides signalReady")
+        return buildList {
+            if (!idsAreTheToken.containsMatchIn(body)) add("the ready event's list is no longer the app's watch token alone")
+            if (!idsAreEncoded.containsMatchIn(body)) add("the ready event's JSON is no longer that list")
+            if (!jsonIsSent.containsMatchIn(body)) add("the page is no longer sent that JSON")
+            if (hardwareId.containsMatchIn(body)) add("signalReady reads the watch's Bluetooth address, identifier or serial")
+        }
+    }
+
+    private fun edited(old: String, new: String): String {
+        assertTrue(old in runner, "the edit's anchor is gone: $old")
+        return runner.replace(old, new)
+    }
+
+    private val list = "listOf(jsTokenUtil.getWatchToken(Uuid.parse(appInfo.uuid), device.watchInfo))"
+    private val send = "            evaluateInPage(\"window.signalReady(\${readyJson})\")\n"
+    private val addressSend = "            evaluateInPage(\"window.signalReady(['\${device.watchInfo.btAddress}'])\")\n"
+
+    @Test
+    fun theReadyEventCarriesTheAppsWatchToken() {
+        assertEquals(emptyList(), readyEventProblems(runner))
+    }
+
+    @Test
+    fun knownBadEditsAreNoticed() {
+        val bad = listOf(
+            edited(list, "listOf(device.identifier.asString)"),
+            edited(list, "$list + device.watchInfo.serial"),
+            edited("Json.encodeToString(readyDeviceIds)", "Json.encodeToString(listOf(device.watchInfo.serial))"),
+            edited("Json.encodeToString(readyDeviceIds)", "Json.encodeToString(upstreamReadyIds())"),
+            edited("window.signalReady(\${readyJson})", "window.signalReady(\${otherJson})"),
+            edited(send, addressSend + send),
+            edited(send, send + addressSend),
+            edited(send, "            val readyJson = Json.encodeToString(listOf(device.watchInfo.btAddress))\n$send"),
+        )
+        bad.forEachIndexed { index, source ->
+            assertTrue(readyEventProblems(source).isNotEmpty(), "bad edit $index passed")
+        }
+    }
+
+    @Test
+    fun harmlessRewritesPass() {
+        val wrapped = "listOf(\n            jsTokenUtil.getWatchToken(\n                uuid = Uuid.parse(appInfo.uuid),\n" +
+            "                watchInfo = device.watchInfo,\n            ),\n        )"
+        assertEquals(emptyList(), readyEventProblems(edited(list, wrapped)))
+        val commented = edited("        val readyJson = ", "        // not the watch's identifier or serial\n        val readyJson = ")
+        assertEquals(emptyList(), readyEventProblems(commented))
     }
 
     private val settingsScreen = "pebble/src/commonMain/kotlin/coredevices/pebble/ui/WatchSettingsScreen.kt"

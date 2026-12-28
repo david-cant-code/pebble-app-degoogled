@@ -18,7 +18,10 @@ import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
-/** What watchapp code reads from `Pebble.getWatchToken`, `getAccountToken` and `getTimelineToken`, on both page constructions. */
+/**
+ * What watchapp code reads from `Pebble.getWatchToken`, `getAccountToken`, `getTimelineToken` and the `ready` event, on
+ * both page constructions.
+ */
 @MediumTest
 class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSwitch) : PKJSRunnerTests(
     { libPebble, scope, appInfo, lockerEntry, jsPath, device, urlOpenRequests, logMessages, watchappPermissions ->
@@ -32,8 +35,13 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
 
     private class TimelineSwitch(var emulated: Boolean = true)
 
-    private fun <T> withReadyRunner(app: Uuid, networkGranted: Boolean, block: suspend (JsRunner) -> T): T = runBlocking {
-        val runner = makeRunner("", app, networkGranted = networkGranted)
+    private fun <T> withReadyRunner(
+        app: Uuid,
+        networkGranted: Boolean,
+        js: String = "",
+        block: suspend (JsRunner) -> T,
+    ): T = runBlocking {
+        val runner = makeRunner(js, app, networkGranted = networkGranted)
         try {
             runner.start()
             withTimeout(10.seconds) { runner.readyState.first { it } }
@@ -70,6 +78,22 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
         }
     }
 
+    private fun readyEventCarriesTheAppsWatchToken(networkGranted: Boolean) {
+        val app = Uuid.random()
+        val js = "Pebble.addEventListener('ready', function (e) { window.__ready = JSON.stringify(e.ready); });"
+        withReadyRunner(app, networkGranted, js) { runner ->
+            val ready = withTimeout(10.seconds) {
+                var seen: Any? = null
+                while (seen == null || seen == "null") {
+                    delay(20)
+                    seen = runner.evalWithResult("window.__ready;")
+                }
+                decoded(seen)
+            }
+            assertEquals("[\"watch:$app:${runner.device.watchInfo.serial}\"]", ready)
+        }
+    }
+
     private fun timelineTokenFailsWithoutEmulation(networkGranted: Boolean) {
         timeline.emulated = false
         withReadyRunner(Uuid.random(), networkGranted) { runner ->
@@ -82,6 +106,12 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
 
     @Test
     fun aDeniedAppGetsItsOwnIds() = appCodeGetsItsAppsIds(networkGranted = false)
+
+    @Test
+    fun aGrantedAppsReadyEventCarriesItsWatchToken() = readyEventCarriesTheAppsWatchToken(networkGranted = true)
+
+    @Test
+    fun aDeniedAppsReadyEventCarriesItsWatchToken() = readyEventCarriesTheAppsWatchToken(networkGranted = false)
 
     @Test
     fun aGrantedAppGetsNoTimelineTokenWithoutEmulation() = timelineTokenFailsWithoutEmulation(networkGranted = true)

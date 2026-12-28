@@ -664,11 +664,13 @@ of the kind, the app UUID and, for the watch token, the watch serial,
 under a random secret of this install, cut to 32 hex characters, the
 length of the MD5 tokens. The account and timeline tokens are signed
 without the serial, and with timeline emulation off the timeline token
-fails. A sideloaded app that declares another app's UUID replaces that
-app and gets its IDs.
+fails. The `ready` event hands the app that same watch token, where
+upstream's carries the watch's Bluetooth address
+(`WebViewJsRunner.signalReady`). A sideloaded app that declares another
+app's UUID replaces that app and gets its IDs.
 
 The secret is a file among the app's own files (`WatchappIdSecret`), made
-at the first request for an ID. From API 28 client-side encrypted
+the first time an ID is derived. From API 28 client-side encrypted
 backups, and from API 31 device transfers too, carry it together with the
 apps' saved data, so a restored phone gives each app the IDs that data
 holds; a new install without a backup gives every app new ones. A file
@@ -679,7 +681,7 @@ last only until the app's process ends.
 
 The watch serial is in the watch token's input so the token differs per
 watch, and apps that keep settings per watch under it can tell two
-watches on one phone apart. Testing a guessed serial against a watch
+watches on one phone apart. Testing a guessed serial against such a
 token takes the secret, which sits in Gravel's private storage, and in
 backups of it, beside the watch serials Gravel keeps there.
 
