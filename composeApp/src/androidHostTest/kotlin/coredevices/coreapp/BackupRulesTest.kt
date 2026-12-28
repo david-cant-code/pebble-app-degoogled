@@ -15,7 +15,8 @@ import kotlin.test.assertTrue
  * platform parser at runtime, which silently turns "back up only when client-side encrypted"
  * into "back up in the clear". It also does not know that a single include element in
  * backup_rules.xml would flip those rules into allowlist mode and silently stop backing up
- * every domain not named. These are exactly the failure modes pinned here, one test per file.
+ * every domain not named. Those failure modes are pinned here, along with the directories that
+ * must stay excluded.
  */
 class BackupRulesTest {
 
@@ -32,6 +33,10 @@ class BackupRulesTest {
             includes.map { it.getAttribute("domain") }.toSet(),
         )
         includes.forEach { include ->
+            // An include that starts inside a directory is walked from there, past an exclude of that directory.
+            assertEquals(".", include.getAttribute("path"), "include for domain '${include.getAttribute("domain")}'")
+            val names = (0 until include.attributes.length).map { include.attributes.item(it).nodeName }.toSet()
+            assertEquals(setOf("domain", "path", "requireFlags"), names)
             assertEquals(
                 "clientSideEncryption",
                 include.getAttribute("requireFlags"),
@@ -95,6 +100,32 @@ class BackupRulesTest {
                 excludes.any { it.getAttribute("domain") == "file" && it.getAttribute("path") == "debug-captures" },
                 "$section does not exclude files/debug-captures",
             )
+        }
+    }
+
+    @Test
+    fun `the no-backup directory is excluded by name from every backup and transfer set`() {
+        fun Element.namesNoBackup() = getAttribute("domain") == "root" && getAttribute("path") == "no_backup"
+        val v28 = parse(resFile("xml-v28", "full_backup_content.xml"))
+        assertTrue(v28.elementsNamed("exclude").any { it.namesNoBackup() }, "the API 28 to 30 rules do not exclude no_backup")
+        val v31 = parse(resFile("xml", "backup_rules.xml"))
+        for (section in listOf("cloud-backup", "device-transfer")) {
+            assertTrue(
+                v31.elementsNamed(section).single().childElements("exclude").any { it.namesNoBackup() },
+                "$section does not exclude no_backup",
+            )
+        }
+    }
+
+    @Test
+    fun `excludes carry only a domain and a path`() {
+        // The platform's parser throws at a third attribute on an exclude (android16-release,
+        // FullBackup.BackupScheme.validateInnerTagContents).
+        for (file in listOf(resFile("xml-v28", "full_backup_content.xml"), resFile("xml", "backup_rules.xml"))) {
+            parse(file).elementsNamed("exclude").forEach { exclude ->
+                val names = (0 until exclude.attributes.length).map { exclude.attributes.item(it).nodeName }.toSet()
+                assertEquals(setOf("domain", "path"), names, "${file.name}: exclude of ${exclude.getAttribute("path")}")
+            }
         }
     }
 
