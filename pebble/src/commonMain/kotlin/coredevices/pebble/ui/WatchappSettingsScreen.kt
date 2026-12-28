@@ -221,12 +221,13 @@ internal fun normalizeWatchappSettingsUrl(url: String): String {
     }.buildString()
 }
 
-private class SettingsRequestInterceptor(
+internal class SettingsRequestInterceptor(
     private val onError: suspend () -> Unit,
+    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default),
     private val onSuccess: suspend (String) -> Unit,
 ) : RequestInterceptor {
     private val PREFIX = "pebblejs://close" // non-compliant intercept for close, because some apps just use "close"
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private var closed = false
 
     override fun onInterceptUrlRequest(
         request: WebRequest,
@@ -235,6 +236,9 @@ private class SettingsRequestInterceptor(
         if (!request.url.startsWith(PREFIX)) {
             return WebRequestInterceptResult.Allow
         }
+        // Gravel: a close saves the page's localStorage and empties it, so a second one would save it empty.
+        if (closed) return WebRequestInterceptResult.Reject
+        closed = true
 
         // Matches PREFIX followed by #, /, or /? 
         // Ideally all apps would send pebblejs://close#param1=value1&param2=value2 but it's not the case.
