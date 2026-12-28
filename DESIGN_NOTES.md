@@ -660,10 +660,11 @@ session ended this way, by the document-commit guard, or by
 
 **Dependency.** `androidx.webkit` (1.16.0) is added for `ProxyController`;
 the settings pages' own profile and the clears between apps
-(`WebViewCompat`, `ProfileStore`, `WebStorageCompat`) use it too, and the
-runner also logs its multi-process query at session start: current stable,
-Apache-2.0, on Google's Maven (F-Droid deliverable), no known advisories,
-non-deprecated API surface.
+(`WebViewCompat`, `ProfileStore`, `WebStorageCompat`) and the browser
+string's client hints (`WebSettingsCompat`, `UserAgentMetadata`) use it
+too, and the runner also logs its multi-process query at session start:
+current stable, Apache-2.0, on Google's Maven (F-Droid deliverable), no
+known advisories, non-deprecated API surface.
 
 ## Watchapp IDs
 
@@ -747,6 +748,16 @@ not finish within 10 seconds loads no page, and the app's JavaScript stays
 off until its next session. While the clear runs, the app's companion
 session, its messages and a switch to another app wait too. An app keeps
 its `localStorage`, which Gravel stores itself.
+
+**Browser string.** Android's WebView can name the phone's model, Android
+version and build in its browser string, and the model and Android version
+in client hints a site asks for. PebbleKit JS sessions and settings pages
+send the string Chromium has for a WebView that hides them, with the major
+version of the WebView alone, and hints that say the same
+(`WatchappUserAgent.kt`). A page or a frame in it cannot register a
+service worker (reason and source: `WatchappUserAgent.kt`): its script is
+refused, and service workers get no network access. The WebView still
+names the app in the requests it sends (`KNOWN_ISSUES.md`).
 
 A settings page is for the session of the app that gave its URL, and its
 screen closes when the connected watch no longer has that session

@@ -3,7 +3,7 @@
     <!-- For DeniedSessionWebRtcTest, whose cases open inet sockets. Test APK only. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Cleartext for WatchappBrowserDataTest's loopback server. Test APK only. -->
+    <!-- Cleartext for tests that load pages from a loopback server. Test APK only. -->
     <application android:usesCleartextTraffic="true">
         <!-- For ProviderArtOpenTest. Test APK only, not exported. -->
         <provider

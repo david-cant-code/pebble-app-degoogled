@@ -15,7 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.anopticlabs.gravel.pkjs.WatchappBrowserData
+import com.anopticlabs.gravel.pkjs.genericUserAgent
 import com.anopticlabs.gravel.pkjs.settingsPageStoreName
+import com.anopticlabs.gravel.pkjs.useGenericUserAgent
 import com.anopticlabs.gravel.ui.RendererGoneAwareWebViewClient
 import com.multiplatform.webview.web.AccompanistWebChromeClient
 import com.multiplatform.webview.web.NativeWebView
@@ -39,6 +41,7 @@ internal actual fun webViewFactory(
     uuid: Uuid
 ): NativeWebView = defaultWebViewFactory(params).apply {
     WatchappBrowserData.useSettingsProfile(this)
+    useGenericUserAgent()
     // Don't store the webview state (which includes localstorage) in bundle - can be too large
     isSaveEnabled = false
     val localStorageInterface = WebViewJSLocalStorageInterface(settingsPageStoreName(uuid), AppContext(context)) {
@@ -73,6 +76,12 @@ internal actual suspend fun restoreLocalStorage(webView: NativeWebView) {
                 """.trimIndent(), null
         )
     }
+}
+
+@Composable
+internal actual fun rememberSettingsPageUserAgent(): String? {
+    val context = LocalContext.current
+    return remember { genericUserAgent(context) }
 }
 
 @Composable

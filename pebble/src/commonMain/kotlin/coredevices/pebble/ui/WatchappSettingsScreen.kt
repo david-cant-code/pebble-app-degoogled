@@ -76,6 +76,10 @@ internal expect fun settingsScreenOpened()
 internal expect suspend fun clearEarlierSettingsPages(): Boolean
 internal expect fun settingsScreenClosed(pages: List<NativeWebView>)
 
+// Gravel: the page's browser string. The library sets the state's on the view after webViewFactory.
+@Composable
+internal expect fun rememberSettingsPageUserAgent(): String?
+
 // onRendererGone runs on the main thread once the page's renderer process has exited.
 @Composable
 internal expect fun rememberPlatformWebViewParams(onRendererGone: () -> Unit): PlatformWebViewParams?
@@ -113,7 +117,9 @@ fun WatchappSettingsScreen(
                 coreNav.goBack()
             },
         )
+        val userAgent = rememberSettingsPageUserAgent()
         val state = rememberWebViewState(url) {
+            customUserAgentString = userAgent
             androidWebSettings.domStorageEnabled = true
             iOSWebSettings.isInspectable = true
         }

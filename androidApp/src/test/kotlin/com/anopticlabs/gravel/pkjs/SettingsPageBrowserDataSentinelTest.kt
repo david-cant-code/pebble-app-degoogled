@@ -7,8 +7,9 @@ import kotlin.test.assertTrue
 
 /**
  * Source sentinel for how the settings screen uses WatchappBrowserData: it reports when it opens and
- * closes, loads its page after the clear and for the page's own app, and gives it the settings profile.
- * WatchappBrowserDataTest checks what those calls do on a device, without the screen.
+ * closes, loads its page after the clear and for the page's own app, and gives it the settings profile and
+ * the generic browser string.
+ * WatchappBrowserDataTest and WatchappUserAgentTest check what those calls do on a device, without the screen.
  *
  * The checks leave out lines that start with //. Text in a block comment, or in a comment after code, would satisfy them.
  */
@@ -72,6 +73,21 @@ class SettingsPageBrowserDataSentinelTest {
             android, "the page's view no longer gets the settings profile before anything else",
             Regex("""defaultWebViewFactory\(params\)\.apply \{\s*WatchappBrowserData\.useSettingsProfile\(this\)\n"""),
             "    WatchappBrowserData.useSettingsProfile(this)\n" to "",
+        ),
+        Check(
+            android, "the page's view no longer gets the generic browser string and client hints",
+            Regex("""defaultWebViewFactory\(params\)\.apply \{\n(?: {4}[^\n]*\n)*? {4}useGenericUserAgent\(\)\n"""),
+            "    useGenericUserAgent()\n" to "",
+        ),
+        Check(
+            common, "the library no longer gets the generic browser string, which it sets on the view last",
+            Regex("""val userAgent = rememberSettingsPageUserAgent\(\)\s*val state = rememberWebViewState\(url\) \{\s*customUserAgentString = userAgent\n"""),
+            "customUserAgentString = userAgent" to "customUserAgentString = null",
+        ),
+        Check(
+            android, "the settings page's browser string is no longer the generic one",
+            Regex("""fun rememberSettingsPageUserAgent\(\): String\? \{\s*val context = LocalContext\.current\s*return remember \{ genericUserAgent\(context\) \}"""),
+            "genericUserAgent(context)" to "null",
         ),
         delegation("", "settingsScreenOpened", "", ""),
         delegation("suspend ", "clearEarlierSettingsPages", "", "", ": Boolean"),

@@ -627,8 +627,8 @@ still recognize you, and its developer may be able to link their apps, by:
 - your IP address.
 - what it can read, for example the watch's model, color, language and
   firmware version, health data the watch gives it, the phone's language,
-  time zone and screen size, on some WebViews its model and Android version
-  too, your location if you allow it, and what you enter in its settings.
+  time zone, screen size and graphics chip, your location if you allow it,
+  and what you enter in its settings.
 - the permanent watch ID, which an app gets while its Permanent watch ID
   switch is on. Up to 0.5.2 Gravel gave apps this ID and the watch's
   Bluetooth address. Developers who received them still have them, and
@@ -638,6 +638,12 @@ Gravel does not clear everything the WebView keeps between apps: the list
 of browser details a site asked for stays. On an older Android System
 WebView more stays, so an app may also find data another one left
 (`DESIGN_NOTES.md`, Watchapp browser data).
+
+Sites also learn that you use Gravel. This comes from Android, not from
+Gravel: apps show web pages through a part of Android called WebView, and
+it tells sites the name of the app, whichever app that is
+(`X-Requested-With`; Chromium 153.0.8010.11,
+`aw_proxying_url_loader_factory.cc`, `SetRequestedWithHeader`).
 
 A button that gives an app new IDs is planned.
 
