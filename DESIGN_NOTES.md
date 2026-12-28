@@ -288,6 +288,14 @@ Push either registers a device token with Google or does not exist, so
 `PushMessaging`, `PushService`, and their call sites were deleted outright
 rather than no-opped.
 
+## WebView metrics
+
+Android's WebView can upload usage metrics for the app that shows it. The
+manifest opts Gravel out (`android.webkit.WebView.MetricsOptOut`; the
+comment there cites the source), and `VerifyWebViewMetricsOptOut` in the
+app build checks every variant's merged manifest for it. WebView's crash
+reports have no such opt-out (`KNOWN_ISSUES.md`).
+
 ## Rebble services
 
 Rebble dictation is unplugged at the dictation router's seam:

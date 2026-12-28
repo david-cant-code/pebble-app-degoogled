@@ -611,6 +611,22 @@ queried name reaches the domain's nameserver, so an uncovered lookup is a
 low-bandwidth channel out. Whether a watchapp with Network off can cause a
 lookup has not been measured; measuring it comes first, then a decision.
 
+## Google's WebView can send crash reports from Gravel
+
+**Status: open; an app cannot turn this off.**
+
+Watchapp code and settings pages run in Android's WebView. Gravel opts out
+of the WebView's usage metrics, but crash reports have no opt-out for
+apps: the WebView asks only whether the phone's user allows them (Chromium
+153.0.8010.11, `AwBrowserProcess.java`,
+`handleMinidumpsAndSetMetricsConsent`). On a phone with Google's WebView
+where sending usage and diagnostics to Google is on, a crash in the
+WebView can therefore send Google a report, which can hold parts of the
+crashed process's memory. With that phone setting off, the WebView deletes
+the reports instead. Chromium's open-source WebView answers that the user
+does not allow it (`PlatformServiceBridge.queryMetricsSetting`, same
+version). Gravel has not checked this on a phone with Google's WebView.
+
 ## Cleartext HTTP is blocked app-wide, breaking http-only watchapps
 
 **Status: deliberate.**

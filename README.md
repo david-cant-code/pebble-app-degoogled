@@ -49,7 +49,10 @@ De-google work is completed, all telemetry is removed. What remains is polish an
   firmware-diagnostics relay are removed. Upstream's battery-analytics
   screen is a server-rendered page fed by that relay, so it has no data
   source in Gravel and its entry points are disabled; usable battery
-  analytics would need a local, on-device reimplementation. The services
+  analytics would need a local, on-device reimplementation. Outside the
+  app's control: on a phone with Google's WebView, the WebView can send
+  Google its own crash reports if the phone's usage and diagnostics
+  setting allows it (see `KNOWN_ISSUES.md`). The services
   the app talks to are built into it, with three exceptions you control:
   an app store source you add yourself is fetched from the host you
   entered, with no store search sent to it;

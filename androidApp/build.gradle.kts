@@ -399,6 +399,34 @@ abstract class VerifyIsolatedServices : DefaultTask() {
     }
 }
 
+/** Gravel: fails unless the merged manifest opts the app out of WebView's usage metrics. Wired like VerifyIsolatedServices. */
+abstract class VerifyWebViewMetricsOptOut : DefaultTask() {
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mergedManifest: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        val android = "http://schemas.android.com/apk/res/android"
+        val manifest = mergedManifest.get().asFile
+        val document = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+            .apply { isNamespaceAware = true }
+            .newDocumentBuilder()
+            .parse(manifest)
+        val metaData = document.getElementsByTagName("meta-data")
+        val values = (0 until metaData.length)
+            .map { metaData.item(it) as org.w3c.dom.Element }
+            .filter { it.parentNode.nodeName == "application" }
+            .filter { it.getAttributeNS(android, "name") == "android.webkit.WebView.MetricsOptOut" }
+            .map { it.getAttributeNS(android, "value") }
+        if (values != listOf("true")) {
+            throw GradleException("$manifest must set android.webkit.WebView.MetricsOptOut to \"true\" once; found $values")
+        }
+        logger.lifecycle("WebView metrics opt-out verified.")
+    }
+}
+
 /**
  * Fork: inspects every APK a variant packages, so the packaging decisions taken in this file are
  * verified against the built artifact on every build rather than by hand:
@@ -752,6 +780,19 @@ androidComponents {
         }
         variant.artifacts.use(verifyIsolated)
             .wiredWith(VerifyIsolatedServices::mergedManifest)
+            .toListenTo(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+    }
+
+    // Gravel: every variant runs VerifyWebViewMetricsOptOut on its merged manifest.
+    onVariants { variant ->
+        val verifyOptOut = tasks.register<VerifyWebViewMetricsOptOut>(
+            "verify${variant.name.replaceFirstChar { it.uppercase() }}WebViewMetricsOptOut",
+        ) {
+            group = "verification"
+            description = "Fails unless the merged manifest opts out of WebView's usage metrics."
+        }
+        variant.artifacts.use(verifyOptOut)
+            .wiredWith(VerifyWebViewMetricsOptOut::mergedManifest)
             .toListenTo(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
     }
 
