@@ -469,7 +469,10 @@ grant. A capability is stored per app in the existing
 `LockerAppPermission` Room table as tri-state: no row = FollowGlobal
 (inherit the global default), `granted=true` = Allow, `granted=false` =
 Deny. Per-app rows win over the global default in either direction.
-"Reset to default" is a row delete, not a third stored state. The global
+"Reset to default" is a row delete, not a third stored state. Removing an
+app deletes its rows and its cached file. So does adding a store listing
+over an installed app (`Locker.addAppToLocker`, reached there from a link
+to a store page), whichever developer the listing names. The global
 defaults are `WatchConfig.watchappDefaultNetworkAllowed` /
 `watchappDefaultLocationAllowed`, both shipping `false`. An upgrading
 install inherits deny because the fields deserialize to their defaults;
@@ -697,12 +700,13 @@ because the token is made without the secret: a guessed serial can be
 tested against it, and the serial gives the watch's permanent ID for every
 developer. An app from a store source the user added gets the ID of the
 developer its listing names, and a sideloaded app one made from its UUID,
-so replacing one with the other changes the ID. A session reads the switch
-once, so its `ready` event and its later calls hand out one ID, and a
-change arrives with the app's next session. The install steps show the
-switch when the file replaces an app that has it on; a store listing or a
-Dev Connection install that replaces one keeps the setting without showing
-it. The account and timeline tokens have no such switch.
+so a sideload that replaces a store app changes the ID. A session reads
+the switch once, so its `ready` event and its later calls hand out one ID,
+and a change arrives with the app's next session. The install steps show
+the switch when the file replaces an app that has it on; a Dev Connection
+install that replaces one keeps the setting without showing it, and a
+store listing that replaces one turns it off. The account and timeline
+tokens have no such switch.
 
 ## PebbleKit exposure toggles
 

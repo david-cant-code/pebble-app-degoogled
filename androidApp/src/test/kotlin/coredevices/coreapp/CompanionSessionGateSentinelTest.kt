@@ -8,7 +8,8 @@ import kotlin.test.assertTrue
 /**
  * Source sentinel for Gravel's call sites in the upstream-owned
  * `CompanionAppLifecycleManager`, which no unit test can construct (Room and WebView
- * dependencies): in `handleNewRunningApp` the comparison of the file's app with the locker
+ * dependencies): the lookup of a starting session's locker entry under the store lock, in
+ * `handleNewRunningApp` the comparison of the file's app with the locker
  * entry, the one-shot read of the Network grant and the PebbleKit toggle, Network grant and
  * denied-session switch watcher launches, and in
  * `createCompanionApps` the `shouldRunPkjs` gate and the PebbleKit toggle session gate. A sync
@@ -61,6 +62,12 @@ class CompanionSessionGateSentinelTest {
         fun check(holds: Boolean, message: String) {
             if (!holds) add(message)
         }
+
+        check(
+            Regex("""startSession\s*=\s*\{\s*uuid\s*->\s*val\s+lockerEntry\s*=\s*lockerStoreLock\s*\.\s*withLock\s*\{\s*lockerEntryDao\s*\.\s*getEntry\(\s*uuid\s*\)\s*\}""")
+                .containsMatchIn(code),
+            "startSession no longer waits for a store listing that is being added before it reads the locker entry",
+        )
 
         // The comparison is the statement after the file's load, and its block is a log line, the stop and the return.
         val refusal = enclosedBy(following(code, pbwLoad).orEmpty(), fileAppGuard).orEmpty().trim()
@@ -187,6 +194,9 @@ class CompanionSessionGateSentinelTest {
     @Test
     fun knownBadEditsAreNoticed() {
         val edits: Map<String, Pair<String, (String) -> String>> = mapOf(
+            "the locker entry is read without the lock" to ("before it reads the locker entry" to {
+                it.edited("lockerStoreLock.withLock { lockerEntryDao.getEntry(uuid) }", "lockerEntryDao.getEntry(uuid)")
+            }),
             "the file's app is not compared" to ("names another app than its locker entry" to {
                 it.edited("if (!pbw.namesApp(lockerEntry.id)) {", "if (false) {")
             }),

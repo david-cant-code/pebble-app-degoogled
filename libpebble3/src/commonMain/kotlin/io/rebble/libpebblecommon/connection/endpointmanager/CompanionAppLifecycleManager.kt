@@ -23,6 +23,7 @@ import io.rebble.libpebblecommon.js.PKJSApp
 import io.rebble.libpebblecommon.locker.Locker
 import io.rebble.libpebblecommon.locker.LockerPBWCache
 import io.rebble.libpebblecommon.locker.WatchappPermissionResolver
+import io.rebble.libpebblecommon.locker.lockerStoreLock
 import io.rebble.libpebblecommon.metadata.pbw.appinfo.PbwAppInfo
 import io.rebble.libpebblecommon.WatchConfig
 import io.rebble.libpebblecommon.pebblekit.allowsPlatformCompanionSession
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.uuid.Uuid
 
@@ -87,7 +89,8 @@ class CompanionAppLifecycleManager(
         startSession = { uuid ->
             // Fresh lookup on every start so a permission restart also picks up the
             // newest locker entry for the app.
-            val lockerEntry = lockerEntryDao.getEntry(uuid)
+            // Gravel: under the lock, so a restart during an add waits for the new entry.
+            val lockerEntry = lockerStoreLock.withLock { lockerEntryDao.getEntry(uuid) }
             if (lockerEntry != null && !lockerEntry.systemApp) {
                 // Gravel: the embedder's capture app is relayed instead of getting companion apps.
                 startAppSession(lockerEntry.id, watchAppCaptures,

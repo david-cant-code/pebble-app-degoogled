@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
 import kotlinx.io.Source
@@ -222,7 +223,21 @@ class Locker(
 
     override suspend fun addAppToLocker(app: io.rebble.libpebblecommon.web.LockerEntry) {
         val orderIndex = orderIndexForInsert(AppType.fromString(app.type) ?: AppType.Watchface)
-        lockerEntryDao.insertOrReplaceAndOrder(app.asEntity(orderIndex), config.value.lockerSyncLimitV2)
+        val entry = app.asEntity(orderIndex)
+        var setAside = emptyList<Path>()
+        // Gravel: a listing added over an installed app resets that app's access settings, as removing the app does.
+        lockerAppPermissionDao.storeWithPermissions(
+            entry.id,
+            LockerAppPermissionType.entries.associateWith { PermissionSetting.FollowGlobal },
+            undo = { lockerPBWCache.putBack(setAside) },
+        ) {
+            // Gravel: the cache finds a file by app and version, so the replaced app's file could be taken for the listing's.
+            setAside = lockerPBWCache.setAside(entry.id)
+            lockerEntryDao.insertOrReplaceAndOrder(entry, config.value.lockerSyncLimitV2)
+            // Not rethrown: the entry is stored by now. A file left here goes at the app's next cache miss.
+            runCatching { lockerPBWCache.deleteApp(entry.id) }
+                .onFailure { logger.w(it) { "Could not delete the replaced app's file" } }
+        }
     }
 
     override suspend fun addAppsToLocker(apps: List<io.rebble.libpebblecommon.web.LockerEntry>) {
@@ -600,14 +615,17 @@ class StaticLockerPBWCache(
 
     override suspend fun handleCacheMiss(appId: Uuid, version: String, locker: Locker): Path? {
         logger.d { "handleCacheMiss: $appId" }
-        val app = locker.getApp(appId)
-        val pbwUrl = app?.appstoreData?.pbwLink ?: return null
-        return download(appId, version, pbwUrl, app.title)
+        return download(appId, version) { locker.getApp(appId) }
     }
 
-    // Gravel: apart from the locker lookup, so jvm tests can run it.
-    internal suspend fun download(appId: Uuid, version: String, pbwUrl: String, title: String): Path? {
+    /** Gravel: apart from the locker, so jvm tests can run it. [entry] looks the app up at each call. */
+    internal suspend fun download(appId: Uuid, version: String, entry: suspend () -> LockerEntry?): Path? {
+        val app = entry()
+        val pbwUrl = app?.appstoreData?.pbwLink ?: return null
+        val title = app.title
         val pbwPath = pathForApp(appId, version)
+        // Gravel: starts with the app's id, so deleteApp also clears one that a killed process left.
+        val partPath = Path("$pbwPath.${Uuid.random()}.part")
         // Gravel: the embedding app may refuse the download.
         if (!downloadGate.mayDownload(pbwUrl, appId, title)) {
             logger.i { "pbw download refused" }
@@ -631,7 +649,19 @@ class StaticLockerPBWCache(
                             errorTracker.reportError(UserFacingError.FailedToDownloadPbw("Error fetching pbw: the file is too large"))
                             return@execute null
                         }
-                        SystemFileSystem.sink(pbwPath).use { sink -> body.transferTo(sink) }
+                        // Gravel: under the lock, no add or sideload replaces the entry or deletes the part before the move.
+                        lockerStoreLock.withLock {
+                            if (entry()?.appstoreData?.pbwLink != pbwUrl) {
+                                logger.i { "pbw download dropped, the app's listing changed" }
+                                return@execute null
+                            }
+                            try {
+                                SystemFileSystem.sink(partPath).use { sink -> body.transferTo(sink) }
+                                SystemFileSystem.atomicMove(partPath, pbwPath)
+                            } finally {
+                                SystemFileSystem.delete(partPath, mustExist = false)
+                            }
+                        }
                         logger.d { "Successfully fetched pbw to: $pbwPath" }
                         pbwPath
                     }
@@ -735,10 +765,10 @@ abstract class LockerPBWCache(private val context: AppContext) {
             allFiles.forEach { file ->
                 if (file.name.startsWith(appIdStr)) {
                     bytesFreed += SystemFileSystem.metadataOrNull(file)?.size ?: 0L
-                    SystemFileSystem.delete(file)
+                    SystemFileSystem.delete(file, mustExist = false)
                     val pkjsFile = Path(pkjsCacheDir, "$appIdStr.js")
                     if (SystemFileSystem.exists(pkjsFile)) {
-                        SystemFileSystem.delete(pkjsFile)
+                        SystemFileSystem.delete(pkjsFile, mustExist = false)
                     }
                 }
             }
@@ -778,14 +808,27 @@ abstract class LockerPBWCache(private val context: AppContext) {
         return if (SystemFileSystem.exists(pbwPath)) {
             pbwPath
         } else {
-            // Delete any other cached versions for this app
-            deleteApp(appId)
+            // Gravel: upstream deletes the app's other cached versions here, whatever another caller is storing.
+            storedMeanwhileOrCleared(appId, version) { locker.getApp(appId)?.version }?.let { return it }
             val fetched = handleCacheMiss(appId, version, locker)
                 ?: error("Failed to find PBW file for app $appId")
             _pbwFilesChanged.tryEmit(Unit)
             fetched
         }
     }
+
+    /**
+     * Gravel: [appId]'s PBW at [version] if another caller stored it meanwhile. If none did, deletes the app's other
+     * cached versions, unless the app is installed at another version by now. Apart from the locker, so jvm tests can
+     * run it.
+     */
+    internal suspend fun storedMeanwhileOrCleared(appId: Uuid, version: String, installedVersion: suspend () -> String?): Path? =
+        lockerStoreLock.withLock {
+            val pbwPath = pathForApp(appId, version)
+            if (SystemFileSystem.exists(pbwPath)) return pbwPath
+            if ((installedVersion() ?: version) == version) deleteApp(appId)
+            null
+        }
 
     fun addPBWFileForApp(appId: Uuid, version: String, source: Source) {
         val targetPath = pathForApp(appId, version)
@@ -828,17 +871,44 @@ abstract class LockerPBWCache(private val context: AppContext) {
     fun clearPKJSFileForApp(appId: Uuid) {
         val pkjsPath = pkjsPathForApp(appId)
         if (SystemFileSystem.exists(pkjsPath)) {
-            SystemFileSystem.delete(pkjsPath)
+            SystemFileSystem.delete(pkjsPath, mustExist = false)
         }
     }
 
+    /**
+     * Gravel: renames [appId]'s PBWs so that the cache no longer finds them and [deleteApp] still does, and deletes the
+     * code extracted from them. Returns the paths they had, for [putBack].
+     */
+    internal fun setAside(appId: Uuid): List<Path> {
+        clearPKJSFileForApp(appId)
+        val pbws = cachedPbwPaths().filter { it.name.startsWith(appId.toString()) }
+        val moved = mutableListOf<Path>()
+        try {
+            pbws.forEach { SystemFileSystem.atomicMove(it, setAsidePath(it)); moved += it }
+        } catch (e: IOException) {
+            putBack(moved)
+            throw e
+        }
+        _pbwFilesChanged.tryEmit(Unit)
+        return pbws
+    }
+
+    internal fun putBack(pbws: List<Path>) {
+        pbws.forEach { SystemFileSystem.atomicMove(setAsidePath(it), it) }
+        _pbwFilesChanged.tryEmit(Unit)
+    }
+
+    private fun setAsidePath(pbw: Path) = Path("$pbw.replaced")
+
+    // Gravel: deletes here, in clearPKJSFileForApp and in cleanupCache accept a file that is gone before the call; one
+    // that another caller deletes during it still throws.
     fun deleteApp(appId: Uuid) {
         clearPKJSFileForApp(appId)
         if (SystemFileSystem.exists(cacheDir)) {
             SystemFileSystem.list(cacheDir).forEach {
                 // Delete all pbws for this uuid
                 if (it.name.startsWith(appId.toString())) {
-                    SystemFileSystem.delete(it)
+                    SystemFileSystem.delete(it, mustExist = false)
                 }
             }
         }
