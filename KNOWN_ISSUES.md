@@ -184,37 +184,13 @@ A watchapp's file can name phone apps as its PebbleKit 2 companions. While
 PebbleKit 2 is on, which it is by default, those apps can exchange data with
 the watchapp, start and stop it, and add and remove its timeline pins; they
 also see which watchface or app is running and the watch's model and
-firmware, and get the watch's serial with what the watchapp sends (see
-"PebbleKit 2 companions receive the watch's real serial"). When the file
-comes from another app or from the Apps tab's Sideload App button, the last
-install step names those apps (the first ten, then a count) and asks you to
-confirm you understand, for all of them at once: you cannot keep the
-watchapp and refuse one of its companions. Installs from an app store,
-through Dev Connection, or of Gravel's own Notebook watch app show no such
-step. Closing this needs a confirmation for each named companion on every
-install path, which Gravel remembers.
-
-## PebbleKit 2 companions receive the watch's real serial
-
-**Status: open; upstream-inherited, and only companions that installed
-watchapps name receive it.**
-
-The `.pebblekit` provider's rows and the sender service's results give each
-calling package its own pseudonymous watch identifier, and the name column
-serves the advertised model name with its device-unique suffix stripped. The
-session's calls into a companion's listener service carry the real serial
-instead: when a watchapp opens, when it closes, and with each message from
-the watch, `PebbleKit2` passes `device.watchInfo.serial`, and pebblekit2
-1.1.0's `DefaultPebbleListenerConnector` takes a single watch identifier per
-call, not one per package. Two installed companions whose watchapps have opened
-while PebbleKit 2 was on therefore hold the same serial and can link the watch;
-the per-caller identifier keeps the serial only from a companion that
-receives no callback, which still shares the model-level columns (platform
-codename, board revision, firmware version) with every caller. The callbacks
-go only to the packages the running watchapp's appinfo names. Closing this
-means one listener connection per companion package, each passed that
-package's identifier; the sender already resolves both the identifier and
-the real serial, so companions that stored either keep working.
+firmware. When the file comes from another app or from the Apps tab's
+Sideload App button, the last install step names those apps (the first ten,
+then a count) and asks you to confirm you understand, for all of them at
+once: you cannot keep the watchapp and refuse one of its companions.
+Installs from an app store, through Dev Connection, or of Gravel's own
+Notebook watch app show no such step. Closing this needs a confirmation
+for each named companion on every install path, which Gravel remembers.
 
 ## A toggle flipped off and on across a session's start leaves it inert
 

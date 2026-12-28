@@ -9,13 +9,11 @@ import javax.crypto.Mac
 import javax.crypto.SecretKey
 
 /**
- * Per-caller pseudonymous identifiers for watches on the PebbleKit 2 surface.
+ * Per-package pseudonymous identifiers for watches on the PebbleKit 2 surface.
  *
- * The watch serial is a permanent hardware identifier, so the provider's rows and the sender's
- * results give each calling package a different, stable identifier for the same watch instead.
- * The listener callbacks still carry the real serial (KNOWN_ISSUES, "PebbleKit 2 companions
- * receive the watch's real serial"), so two companions that both receive callbacks can still link
- * the watch.
+ * The watch serial is a permanent hardware identifier, so the provider's rows and the
+ * session's calls into a companion's listener give each package a different, stable identifier for
+ * the same watch instead, and so do the sender's results unless the request named the watch.
  *
  * Derived with HMAC-SHA256 under a key that never leaves the Android Keystore, so the mapping is
  * not reversible by a caller and cannot be recomputed off-device even given a full copy of app
@@ -27,7 +25,8 @@ import javax.crypto.SecretKey
  */
 class PebbleKitWatchIdentity {
 
-    private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+    // Lazy, so a Keystore that fails to load is caught in pseudonymFor.
+    private val keyStore: KeyStore by lazy { KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) } }
 
     // Key creation is not atomic, and concurrent binder calls from different companions can
     // reach it together, which would otherwise race two keys into the same alias and change
@@ -46,14 +45,14 @@ class PebbleKitWatchIdentity {
     }
 
     /**
-     * Returns null rather than falling back to the serial: a caller receiving no identifier is a
-     * degraded response, whereas a caller receiving the real serial is the exact disclosure this
-     * class exists to prevent.
+     * Returns null rather than falling back to the serial: a package that gets no identifier, or
+     * no call from a session, is a degraded response, whereas one that gets the real serial is the
+     * exact disclosure this class exists to prevent.
      */
-    fun pseudonymFor(callingPackage: String, serial: String): String? = runCatching {
+    fun pseudonymFor(packageName: String, serial: String): String? = runCatching {
         val mac = Mac.getInstance(MAC_ALGORITHM)
         mac.init(getOrCreateKey())
-        mac.update(callingPackage.encodeToByteArray())
+        mac.update(packageName.encodeToByteArray())
         // Domain separator, so ("a.b", "cd") and ("a", "bcd") cannot collide onto one identifier.
         mac.update(0)
         mac.update(serial.encodeToByteArray())

@@ -741,6 +741,15 @@ given a classic session, which would turn a caller-gated surface into an
 ungated broadcast. `appMessageToMultipleCompanions` is left as upstream has
 it.
 
+**Watch identifier.** Upstream gives PebbleKit 2 companions the watch's
+serial. Gravel gives each companion package its own identifier for a watch
+(`PebbleKitWatchIdentity`), the same one in the provider's rows, the
+session's calls and the sender's results, which repeat whatever identifier
+the request used. A session calls one package, chosen once: the first the
+watchapp names that has a listener service (`companionListener`). A
+companion that stored the serial from an earlier release still has it, and
+the sender and the provider still accept it.
+
 **Layers per surface.**
 
 1. *Session creation.* `CompanionAppLifecycleManager.createCompanionApps`
