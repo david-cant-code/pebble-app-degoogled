@@ -33,28 +33,22 @@ abstract class PKJSInterface(
     }
 
     /**
-     * Get account token
-     * Sideloaded apps: hash of token and app UUID
-     * Appstore apps: hash of token and developer ID
-     * //TODO: offline token
+     * Get account token: one per app (JsTokenUtil)
      */
     open fun getAccountToken(): String {
         //XXX: This is a blocking call, but it's fine because it's called from a WebView thread, maybe
         return runBlocking(Dispatchers.IO) {
-            jsTokenUtil.getAccountToken(Uuid.parse(jsRunner.appInfo.uuid)) ?: ""
+            jsTokenUtil.getAccountToken(Uuid.parse(jsRunner.appInfo.uuid))
         }
     }
 
     /**
-     * Get token of the watch for storing settings
-     * Sideloaded apps: hash of watch serial and app UUID
-     * Appstore apps: hash of watch serial and developer ID
+     * Get token of the watch for storing settings: one per app and watch (JsTokenUtil)
      */
     open fun getWatchToken(): String {
         return runBlocking(Dispatchers.IO) {
             jsTokenUtil.getWatchToken(
                 uuid = Uuid.parse(jsRunner.appInfo.uuid),
-                developerId = jsRunner.lockerEntry.appstoreData?.developerId,
                 watchInfo = device.watchInfo
             )
         }

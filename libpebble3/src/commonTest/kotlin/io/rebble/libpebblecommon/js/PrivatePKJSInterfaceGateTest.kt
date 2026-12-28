@@ -1,13 +1,12 @@
 package io.rebble.libpebblecommon.js
 
+import com.anopticlabs.gravel.pkjs.FakeWatchappIds
 import io.rebble.libpebblecommon.LibPebbleConfig
 import io.rebble.libpebblecommon.LibPebbleConfigFlow
 import io.rebble.libpebblecommon.NotificationConfigFlow
 import io.rebble.libpebblecommon.WatchConfig
 import io.rebble.libpebblecommon.WatchConfigFlow
-import io.rebble.libpebblecommon.connection.TokenProvider
 import io.rebble.libpebblecommon.database.dao.FakeLockerAppPermissionDao
-import io.rebble.libpebblecommon.database.dao.FakeLockerEntryDao
 import io.rebble.libpebblecommon.database.dao.FakeTimelinePinRealDao
 import io.rebble.libpebblecommon.database.dao.FakeTimelineReminderRealDao
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
@@ -84,13 +83,7 @@ class PrivatePKJSInterfaceGateTest {
             scope,
             MutableSharedFlow(extraBufferCapacity = 8),
             Channel(Channel.UNLIMITED),
-            JsTokenUtil(
-                object : TokenProvider {
-                    override suspend fun getDevToken(): String? = null
-                },
-                FakeLockerEntryDao(),
-                watchConfigFlow,
-            ),
+            JsTokenUtil(watchConfigFlow, FakeWatchappIds()),
             emulator,
             HttpInterceptorManager(emulator, InjectedPKJSHttpInterceptors(listOf(interceptor))),
             NotificationConfigFlow(configFlow),

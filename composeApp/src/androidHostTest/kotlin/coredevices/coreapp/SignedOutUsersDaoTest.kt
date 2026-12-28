@@ -14,12 +14,11 @@ import kotlinx.coroutines.withTimeout
 /**
  * Pins SignedOutUsersDao's documented flow contract, which the seam identity
  * test (FirebaseUnplugTest) cannot see. The contract is load-bearing:
- * PebbleTokenProvider.getDevToken calls user.firstOrNull() with no timeout on
- * the PKJS account-token path (runBlocking on a WebView thread), so a
- * refactor to a non-replaying open flow would hang that thread silently, and
- * a completing flow would change collectAsState subscription semantics for
- * UI consumers. Same rationale as the firebase-stubs invariant suites: make
- * a contract change loud.
+ * PebbleTokenProvider.getDevToken, which no production code calls now, reads
+ * user.firstOrNull() with no timeout, so a caller would hang on an open flow
+ * that does not replay; and a completing flow would change collectAsState
+ * subscription semantics for UI consumers. Same rationale as the
+ * firebase-stubs invariant suites: make a contract change loud.
  */
 class SignedOutUsersDaoTest {
 

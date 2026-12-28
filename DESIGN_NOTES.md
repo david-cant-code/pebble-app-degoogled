@@ -313,8 +313,8 @@ Rebble sign-in is unplugged at the account seam: `watchModule` binds
 `SignedOutPebbleAccount` and `NoBootConfig` where upstream binds
 `RealPebbleAccount` and `RealBootConfigProvider`, whose files stay in
 the tree. Code that reads the account finds it signed out, a token
-handed to it is dropped, and there is no boot config to read, so
-watchapps get an empty account token. `refusedByGravel` refuses the
+handed to it is dropped, and there is no boot config to read.
+`refusedByGravel` refuses the
 sign-in return link (`pebble://custom-boot-config-url`), and turning on
 a rebble.io store source no longer opens Rebble's sign-in page.
 `MainActivity`, `CoreDeepLinkHandler` and `AppNavHost` log an incoming
@@ -650,6 +650,38 @@ session ended this way, by the document-commit guard, or by
 and the runner also logs its multi-process query at session start: current
 stable, Apache-2.0, on Google's Maven (F-Droid
 deliverable), no known advisories, non-deprecated API surface.
+
+## Watchapp IDs
+
+Watchapp code can ask for three IDs: `Pebble.getWatchToken`,
+`getAccountToken` and `getTimelineToken`. Upstream's watch and account
+tokens are MD5 of the watch serial or an account-derived token, the
+developer ID (the app UUID for a sideloaded app) and a salt published in
+its source, so one developer's apps share them; its timeline token is the
+locker's Rebble token or a constant every install shares. Gravel derives
+them per app UUID instead (`JsTokenUtil` over `WatchappIds`): HMAC-SHA256
+of the kind, the app UUID and, for the watch token, the watch serial,
+under a random secret of this install, cut to 32 hex characters, the
+length of the MD5 tokens. The account and timeline tokens are signed
+without the serial, and with timeline emulation off the timeline token
+fails. A sideloaded app that declares another app's UUID replaces that
+app and gets its IDs.
+
+The secret is a file among the app's own files (`WatchappIdSecret`), made
+at the first request for an ID. From API 28 client-side encrypted
+backups, and from API 31 device transfers too, carry it together with the
+apps' saved data, so a restored phone gives each app the IDs that data
+holds; a new install without a backup gives every app new ones. A file
+that is missing, not 32 bytes long or all zeros is replaced, which also
+gives every app new IDs. A file that cannot be read is left alone, and a
+new secret that may not be stored is still used; in both cases the IDs may
+last only until the app's process ends.
+
+The watch serial is in the watch token's input so the token differs per
+watch, and apps that keep settings per watch under it can tell two
+watches on one phone apart. Testing a guessed serial against a watch
+token takes the secret, which sits in Gravel's private storage, and in
+backups of it, beside the watch serials Gravel keeps there.
 
 ## PebbleKit exposure toggles
 

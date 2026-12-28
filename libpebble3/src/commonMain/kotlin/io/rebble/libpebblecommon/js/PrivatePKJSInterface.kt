@@ -115,7 +115,6 @@ abstract class PrivatePKJSInterface(
 
     open fun getTimelineTokenAsync(): String {
         val uuid = Uuid.parse(jsRunner.appInfo.uuid)
-        //TODO: Get token from locker or sandbox token if app is sideloaded
         scope.launch {
             val token = jsTokenUtil.getTimelineToken(uuid)
             if (token != null) {
