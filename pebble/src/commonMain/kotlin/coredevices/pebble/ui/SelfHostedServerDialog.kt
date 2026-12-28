@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -21,10 +22,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coredevices.ui.M3Dialog
 import com.anopticlabs.gravel.transcription.adoptUnboundServerToken
+import com.anopticlabs.gravel.ui.NoKeyboardLearning
 import coredevices.util.CoreConfigHolder
 import coredevices.util.models.CactusSTTMode
 import coredevices.util.transcription.SelfHostedServerStore
@@ -264,35 +267,39 @@ fun SelfHostedServerDialog(
                 style = MaterialTheme.typography.bodyMedium,
             )
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = url,
-                onValueChange = { url = it; status = null; pending = null; failedSaves = 0 },
-                label = { Text("Server URL") },
-                placeholder = { Text("https://stt.home.lan:8443/inference") },
-                singleLine = true,
-                isError = urlProblem != null,
-                supportingText = urlProblem?.let { { Text(serverUrlProblemText(it)) } },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = model,
-                onValueChange = { model = it; failedSaves = 0 },
-                label = { Text("Model name (optional)") },
-                supportingText = { Text("Leave empty for whisper.cpp's server.") },
-                singleLine = true,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = token,
-                onValueChange = { token = it; clearToken = false; failedSaves = 0 },
-                label = { Text(tokenFieldLabel(token, clearToken, hasStoredToken, savedHostPort, hostPort)) },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            NoKeyboardLearning {
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = { url = it; status = null; pending = null; failedSaves = 0 },
+                    label = { Text("Server URL") },
+                    placeholder = { Text("https://stt.home.lan:8443/inference") },
+                    singleLine = true,
+                    isError = urlProblem != null,
+                    supportingText = urlProblem?.let { { Text(serverUrlProblemText(it)) } },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = model,
+                    onValueChange = { model = it; failedSaves = 0 },
+                    label = { Text("Model name (optional)") },
+                    supportingText = { Text("Leave empty for whisper.cpp's server.") },
+                    singleLine = true,
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = token,
+                    onValueChange = { token = it; clearToken = false; failedSaves = 0 },
+                    label = { Text(tokenFieldLabel(token, clearToken, hasStoredToken, savedHostPort, hostPort)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    // The dots hide the token on screen only; the keyboard goes by its own type.
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             if (hasStoredToken && !clearToken && hostPort == savedHostPort) {
                 TextButton(onClick = { clearToken = true; token = ""; failedSaves = 0 }) { Text("Clear saved token") }
             }

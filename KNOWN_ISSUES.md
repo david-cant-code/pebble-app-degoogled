@@ -1775,7 +1775,7 @@ frames after setting the mark and keeps the mark for two frames after
 closing; on a slow phone, a screen recording already running as the tab
 opens or closes can still catch a frame of it.
 
-## A keyboard can ignore the Notebook's request not to learn
+## A keyboard can ignore Gravel's request not to learn
 
 **Status: accepted.**
 
@@ -1785,6 +1785,9 @@ history. Android leaves this to the keyboard ("the flag is not a
 guarantee, and some IMEs may not respect it", android16-release,
 `EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING`): a keyboard that ignores
 the request can keep words from notes, titles, folder names and tags.
+The self-hosted server dialog's fields ask the same, and its token field
+tells the keyboard it is a password field; a keyboard that ignores both
+can keep the token.
 
 ## The Notebook's text models are community quantizations
 

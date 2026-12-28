@@ -950,7 +950,9 @@ The replacement is whisper.cpp (MIT), compiled from source:
   read it for the address the request goes to (`tokenFor`); a URL edited
   to another server is tested and saved without it unless a new one is
   typed. When a typed token cannot be encrypted, Save changes nothing and
-  the dialog says so (`saveServerSettings`). A token an earlier build
+  the dialog says so (`saveServerSettings`). The dialog's fields ask the
+  keyboard not to learn (`NoKeyboardLearning`), and the token field tells
+  it that it is a password field. A token an earlier build
   stored without an address is given the configured server's at app
   start or when the dialog opens (`adoptUnboundServerToken`), or removed
   when no valid server is configured; one that cannot be read then stays
@@ -2384,7 +2386,7 @@ in the app's device suite:
   (`IME_FLAG_NO_PERSONALIZED_LEARNING`, set in `NoKeyboardLearning`):
   Compose builds the field's `EditorInfo` itself and its `KeyboardOptions`
   carry no such flag, so an interceptor adds it (`InterceptPlatformTextInput`,
-  ui-android 1.11.1, `PlatformTextInputModifierNode.kt`, marked
+  ui-android 1.11.2, `PlatformTextInputModifierNode.kt`, marked
   experimental).
 - The tab (the `ui` package) sits second in the bottom bar, shown until the
   user turns off "Show Notebook Tab" in Settings > Notebook and absent below
