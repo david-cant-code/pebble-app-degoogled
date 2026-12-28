@@ -24,7 +24,8 @@ import javax.crypto.spec.GCMParameterSpec
  */
 class KeystoreSecretCipher : SecretCipher {
 
-    private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+    // Lazy, so a Keystore that fails to load is caught in encrypt and decrypt.
+    private val keyStore: KeyStore by lazy { KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) } }
 
     // Key creation is not atomic, and both the account token read at startup and a concurrent
     // sign-in can reach it, which would otherwise race two keys into the same alias and leave
