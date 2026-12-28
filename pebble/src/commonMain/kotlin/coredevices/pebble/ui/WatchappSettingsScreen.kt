@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.pkjs.SettingsPageSession
 import com.multiplatform.webview.request.RequestInterceptor
 import com.multiplatform.webview.request.WebRequest
 import com.multiplatform.webview.request.WebRequestInterceptResult
@@ -41,13 +42,9 @@ import coredevices.pebble.rememberLibPebble
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.decodeURLPart
-import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.stringResource
@@ -59,9 +56,10 @@ private const val URL_DATA_PREFIX = "data:text/html;charset=utf-8,"
 // TransactionTooLargeException if passed as a navigation route argument. Store it here
 // in memory instead, keyed by watchIdentifier.
 internal object WatchappSettingsUrlCache {
-    private val urls = mutableMapOf<String, String>()
-    fun put(watchIdentifier: String, url: String) { urls[watchIdentifier] = url }
-    fun get(watchIdentifier: String): String? = urls[watchIdentifier]
+    // Gravel: with the app whose session gave the URL.
+    private val urls = mutableMapOf<String, Pair<Uuid, String>>()
+    fun put(watchIdentifier: String, app: Uuid, url: String) { urls[watchIdentifier] = app to url }
+    fun get(watchIdentifier: String): Pair<Uuid, String>? = urls[watchIdentifier]
     fun remove(watchIdentifier: String) { urls.remove(watchIdentifier) }
 }
 internal expect fun webViewFactory(
@@ -84,42 +82,26 @@ internal expect fun rememberPlatformWebViewParams(onRendererGone: () -> Unit): P
 
 private val logger = Logger.withTag("WatchappSettingsScreen")
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @Composable
 fun WatchappSettingsScreen(
     coreNav: CoreNav,
     watchIdentifier: String,
     title: String,
 ) {
-    val url = remember(watchIdentifier) {
-        normalizeWatchappSettingsUrl(WatchappSettingsUrlCache.get(watchIdentifier) ?: "")
-    }
+    val cached = remember(watchIdentifier) { WatchappSettingsUrlCache.get(watchIdentifier) }
+    val pageApp = cached?.first
+    val url = remember(cached) { normalizeWatchappSettingsUrl(cached?.second ?: "") }
     DisposableEffect(watchIdentifier) {
         onDispose { WatchappSettingsUrlCache.remove(watchIdentifier) }
     }
     Box(modifier = Modifier.background(MaterialTheme.colorScheme.background)) {
         val libPebble = rememberLibPebble()
-        val pkjsSessionFlow = remember(watchIdentifier) {
-            libPebble.watches
-                .flatMapLatest { watches ->
-                    watches.filterIsInstance<ConnectedPebbleDevice>().firstOrNull { watch ->
-                        watch.identifier.asString == watchIdentifier
-                    }?.currentPKJSSession ?: emptyFlow()
-                }
-        }
-        val pkjsSession by pkjsSessionFlow.collectAsState(null)
-        // Close the screen if the PKJS session we opened settings for ends or is
-        // replaced — otherwise the webviewclosed event would route to a different
-        // app's session.
-        var originalSessionUuid by remember { mutableStateOf<Uuid?>(null) }
-        LaunchedEffect(pkjsSession?.uuid) {
-            val currentUuid = pkjsSession?.uuid
-            if (originalSessionUuid == null) {
-                if (currentUuid != null) originalSessionUuid = currentUuid
-            } else if (currentUuid != originalSessionUuid) {
-                logger.d {
-                    "PKJS session changed (was $originalSessionUuid, now $currentUuid); closing settings"
-                }
+        val session = remember(watchIdentifier) { SettingsPageSession(libPebble.watches, watchIdentifier, pageApp) }
+        val pageSession by session.changes.collectAsState(session.current)
+        val sessionGone = pageSession == null
+        LaunchedEffect(sessionGone) {
+            if (sessionGone) {
+                logger.d { "No PKJS session for the settings page of $pageApp; closing settings" }
                 withContext(Dispatchers.Main) {
                     coreNav.goBack()
                 }
@@ -149,7 +131,7 @@ fun WatchappSettingsScreen(
             SettingsRequestInterceptor(
                 onSuccess = { data ->
                     runCatching { state.nativeWebView }.getOrNull()?.let { persistLocalStorage(it) }
-                    pkjsSession?.triggerOnWebviewClosed(data) ?: run {
+                    pageSession?.triggerOnWebviewClosed(data) ?: run {
                         logger.w { "No PKJS session found for $watchIdentifier, cannot handle webview close" }
                     }
                     withContext(Dispatchers.Main) {
@@ -195,8 +177,7 @@ fun WatchappSettingsScreen(
                 )
             }
         ) { paddingValues ->
-            // No page for a session that replaces the first one: the URL is not that app's.
-            pkjsSession?.uuid?.takeIf { earlierPagesCleared && it == originalSessionUuid }?.let { uuid ->
+            pageSession?.uuid?.takeIf { earlierPagesCleared }?.let { uuid ->
                 WebView(
                     state = state,
                     modifier = Modifier.fillMaxSize().padding(paddingValues),

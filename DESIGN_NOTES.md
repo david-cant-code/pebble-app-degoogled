@@ -739,6 +739,10 @@ off until its next session. While the clear runs, the app's companion
 session, its messages and a switch to another app wait too. An app keeps
 its `localStorage`, which Gravel stores itself.
 
+A settings page is for the session of the app that gave its URL, and its
+screen closes when the connected watch no longer has that session
+(`SettingsPageSession`).
+
 Settings pages load in a WebView profile of their own, cleared the same
 way before a page loads and again after it closes. A clear also empties
 the `localStorage` of a page that is open in the profile, which is saved

@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 /**
  * Source sentinel for how the settings screen uses WatchappBrowserData: it reports when it opens and
- * closes, loads its page after the clear, and gives the page the settings profile.
+ * closes, loads its page after the clear and for the page's own app, and gives it the settings profile.
  * WatchappBrowserDataTest checks what those calls do on a device, without the screen.
  *
  * The checks leave out lines that start with //. Text in a block comment, or in a comment after code, would satisfy them.
@@ -44,12 +44,29 @@ class SettingsPageBrowserDataSentinelTest {
             "if (clearEarlierSettingsPages()) earlierPagesCleared = true else coreNav.goBack()" to "earlierPagesCleared = true",
         ),
         Check(
-            common, "the page can load before the clear is done, or for another app's session",
-            Regex(
-                """pkjsSession\?\.uuid\?\.takeIf \{ earlierPagesCleared && it == originalSessionUuid \}\?\.let \{ uuid ->""" +
-                    """\s*WebView\(""",
-            ),
-            " && it == originalSessionUuid" to "",
+            common, "the page can load before the clear is done, or without the page's session",
+            Regex("""pageSession\?\.uuid\?\.takeIf \{ earlierPagesCleared \}\?\.let \{ uuid ->\s*WebView\("""),
+            "?.takeIf { earlierPagesCleared }" to "",
+        ),
+        Check(
+            common, "the page's session is no longer looked up for the app its URL came with",
+            Regex("""val pageApp = cached\?\.first\n[\s\S]*\{ SettingsPageSession\(libPebble\.watches, watchIdentifier, pageApp\) \}"""),
+            "watchIdentifier, pageApp)" to "watchIdentifier, null)",
+        ),
+        Check(
+            common, "the screen starts without the running session, so it closes at once",
+            Regex("""val pageSession by session\.changes\.collectAsState\(session\.current\)"""),
+            "collectAsState(session.current)" to "collectAsState(null)",
+        ),
+        Check(
+            common, "the screen no longer closes without the page's session",
+            Regex("""val sessionGone = pageSession == null\s*LaunchedEffect\(sessionGone\) \{\s*if \(sessionGone\) \{[^}]*\}[^}]*coreNav\.goBack\(\)"""),
+            "if (sessionGone) {" to "if (false) {",
+        ),
+        Check(
+            common, "a page's result no longer goes to the page's session alone",
+            Regex("""\bpageSession\?\.triggerOnWebviewClosed\(data\)"""),
+            "pageSession?.triggerOnWebviewClosed(data)" to "anySession?.triggerOnWebviewClosed(data)",
         ),
         Check(
             android, "the page's view no longer gets the settings profile before anything else",

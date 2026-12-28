@@ -1078,7 +1078,7 @@ suspend fun CommonApp.showSettings(
                     return
                 }
                 logger.d { "Got app settings URL" }
-                WatchappSettingsUrlCache.put(watch.identifier.asString, url)
+                WatchappSettingsUrlCache.put(watch.identifier.asString, uuid, url)
                 navBarNav.navigateTo(
                     PebbleRoutes.WatchappSettingsRoute(
                         watchIdentifier = watch.identifier.asString,
