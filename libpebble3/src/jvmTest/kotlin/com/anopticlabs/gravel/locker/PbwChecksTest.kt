@@ -100,6 +100,17 @@ class PbwChecksTest {
     }
 
     @Test
+    fun aFilesCompanionsAreOnlyThoseOfTheAppItNames() {
+        fun withApps(apps: String) = PbwApp(
+            write(mapOf("appinfo.json" to appInfo.replace("}}", """},"companionApp":{"android":{"apps":[$apps]}}}""").toByteArray())),
+        )
+        val two = withApps("""{"package":"com.example.one"},{},{"package":"com.example.two"}""")
+        assertEquals(setOf("com.example.one", "com.example.two"), two.companionPackagesFor(appId))
+        assertEquals(emptySet(), two.companionPackagesFor(Uuid.parse("07e0d9cb-8957-4bf7-9d42-35bf47caadfe")))
+        assertEquals(emptySet(), PbwApp(write(mapOf("appinfo.json" to appInfo.toByteArray()))).companionPackagesFor(appId))
+    }
+
+    @Test
     fun anExtractedCodeCopyOverTheCapIsNotUsed() {
         val copy = File.createTempFile("pkjs-copy", ".js")
         try {

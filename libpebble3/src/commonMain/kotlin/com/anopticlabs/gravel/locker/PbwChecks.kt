@@ -95,6 +95,13 @@ fun PbwApp.binariesNameItsAppId(): Boolean {
  */
 fun PbwApp.namesApp(id: Uuid): Boolean = Uuid.parseOrNull(info.uuid) == id
 
+/**
+ * The Android packages this PBW's appinfo.json names as companions of the app [id]; none if it names another app.
+ * Throws if appinfo.json cannot be read.
+ */
+fun PbwApp.companionPackagesFor(id: Uuid): Set<String> =
+    if (namesApp(id)) info.companionApp?.android?.apps.orEmpty().mapNotNull { it.pkg }.toSet() else emptySet()
+
 /** Whether this PBW's phone-side code, if it has any, is at most [MAX_PKJS_BYTES]. */
 fun PbwApp.pkjsWithinLimit(): Boolean {
     if (!hasPKJS) return true

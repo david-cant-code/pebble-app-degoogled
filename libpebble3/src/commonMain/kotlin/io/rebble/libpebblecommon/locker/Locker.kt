@@ -672,6 +672,9 @@ abstract class LockerPBWCache(private val context: AppContext) {
 
     companion object {
         const val DEFAULT_STORAGE_LIMIT_BYTES = 50L * 1024 * 1024 // 50 MB
+
+        /** Gravel: the app a cached PBW is stored for, read from the name [pathForApp] gave it; null for a name of another form. */
+        fun appIdOf(pbwPath: Path): Uuid? = Uuid.parseOrNull(pbwPath.name.substringBefore('_'))
     }
 
     private fun migrateFromLegacyIfNeeded(context: AppContext) {

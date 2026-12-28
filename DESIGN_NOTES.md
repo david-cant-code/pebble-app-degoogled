@@ -2708,7 +2708,10 @@ but the built-in id one when it is sent (`AppFetchProvider`), and its
 appinfo.json must name the app the watch asked for. When an app starts
 on the watch, its PebbleKit JS and PebbleKit sessions start only if the
 file's appinfo.json names the locker entry's app
-(`CompanionAppLifecycleManager.handleNewRunningApp`). The app and
+(`CompanionAppLifecycleManager.handleNewRunningApp`). The PebbleKit 2
+companions a cached file names count only for the app it is cached for,
+and only if its appinfo.json names that app
+(`PbwApp.companionPackagesFor`). The app and
 firmware readers (`disk.pbw.DiskUtil`, `disk.pbz.DiskUtil`) both check
 a file's archive structure before opening it.
 
