@@ -33,8 +33,10 @@ class PebbleKitWatchIdentity {
     // every previously issued pseudonym.
     private val keyLock = Any()
 
+    // From API 31 a failed lookup throws, so no new key takes the saved one's place; before that
+    // one still can (KeystoreSecretCipher.existingKey).
     private fun getOrCreateKey(): SecretKey = synchronized(keyLock) {
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        keyStore.getKey(KEY_ALIAS, null) as? SecretKey
             ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256, ANDROID_KEYSTORE)
                 .run {
                     init(

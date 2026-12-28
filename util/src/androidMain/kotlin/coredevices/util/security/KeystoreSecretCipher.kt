@@ -1,5 +1,6 @@
 package coredevices.util.security
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -32,10 +33,15 @@ class KeystoreSecretCipher : SecretCipher {
     // whichever value was written first undecryptable.
     private val keyLock = Any()
 
+    /**
+     * From API 31 this throws when the lookup fails, and null means there is no key; on API 28 to
+     * 30 null can mean either (sources: the notebook module's NotebookKeystore.resetKey).
+     */
     private fun existingKey(): SecretKey? = synchronized(keyLock) {
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.secretKey
+        keyStore.getKey(KEY_ALIAS, null) as? SecretKey
     }
 
+    // Before API 31 this can replace a key whose lookup failed.
     private fun getOrCreateKey(): SecretKey = synchronized(keyLock) {
         existingKey()
             ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE).run {
@@ -74,10 +80,14 @@ class KeystoreSecretCipher : SecretCipher {
         // from the key being absent: the keystore daemon can die or reject calls under load,
         // and classifying that as unrecoverable would let a hiccup destroy the stored value.
         val key = try {
-            existingKey() ?: return DecryptResult.Unrecoverable
+            existingKey()
         } catch (e: Exception) {
             logger.w(e) { "Keystore unavailable while looking up the key" }
             return DecryptResult.TransientFailure
+        }
+        if (key == null) {
+            val keyIsAbsent = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            return if (keyIsAbsent) DecryptResult.Unrecoverable else DecryptResult.TransientFailure
         }
 
         // Malformed input can only ever be malformed: no retry changes what the bytes are.

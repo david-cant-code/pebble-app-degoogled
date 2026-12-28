@@ -31,7 +31,7 @@ sealed interface DecryptResult {
     data class Success(val plaintext: String) : DecryptResult
 
     /**
-     * [stored] can never be decrypted here: the key is absent, authentication failed (a
+     * [stored] can never be decrypted here: the key is known to be absent, authentication failed (a
      * ciphertext written under a different device's key), or the value is malformed.
      */
     data object Unrecoverable : DecryptResult
