@@ -77,7 +77,7 @@ import kotlin.time.Duration.Companion.seconds
 class WebViewJsRunner(
     appContext: AppContext,
     private val libPebble: LibPebble,
-    private val jsTokenUtil: JsTokenUtil,
+    jsTokenUtil: JsTokenUtil,
     device: CompanionAppDevice,
     private val scope: CoroutineScope,
     appInfo: PbwAppInfo,
@@ -808,8 +808,8 @@ class WebViewJsRunner(
     }
 
     override suspend fun signalReady() {
-        // Gravel: the app's own watch token, where upstream sends the watch's Bluetooth address.
-        val readyDeviceIds = listOf(jsTokenUtil.getWatchToken(Uuid.parse(appInfo.uuid), device.watchInfo))
+        // Gravel: the app's watch token, where upstream sends the watch's Bluetooth address.
+        val readyDeviceIds = listOf(withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() })
         val readyJson = Json.encodeToString(readyDeviceIds)
         withContext(Dispatchers.Main) {
             evaluateInPage("window.signalReady(${readyJson})")

@@ -2,18 +2,25 @@ package com.anopticlabs.gravel.pkjs
 
 import androidx.test.filters.MediumTest
 import io.rebble.libpebblecommon.LibPebbleConfig
+import io.rebble.libpebblecommon.LibPebbleConfigFlow
 import io.rebble.libpebblecommon.WatchConfig
+import io.rebble.libpebblecommon.database.dao.FakeLockerAppPermissionDao
+import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.js.JsRunner
 import io.rebble.libpebblecommon.js.PKJSRunnerTests
 import io.rebble.libpebblecommon.js.createJsRunner
 import io.rebble.libpebblecommon.js.stopWithinTimeout
+import io.rebble.libpebblecommon.locker.PermissionSetting
+import io.rebble.libpebblecommon.locker.WatchappPermissionResolver
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
+import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
@@ -39,9 +46,10 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
         app: Uuid,
         networkGranted: Boolean,
         js: String = "",
+        permissions: WatchappPermissionResolver = permissions(networkGranted),
         block: suspend (JsRunner) -> T,
     ): T = runBlocking {
-        val runner = makeRunner(js, app, networkGranted = networkGranted)
+        val runner = makeRunner(js, app, watchappPermissions = permissions)
         try {
             runner.start()
             withTimeout(10.seconds) { runner.readyState.first { it } }
@@ -50,6 +58,13 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
             runner.stopWithinTimeout()
         }
     }
+
+    private fun permissions(networkGranted: Boolean) = WatchappPermissionResolver(
+        FakeLockerAppPermissionDao(),
+        LibPebbleConfigFlow(
+            MutableStateFlow(LibPebbleConfig(watchConfig = WatchConfig(watchappDefaultNetworkAllowed = networkGranted))),
+        ),
+    )
 
     private fun decoded(result: Any?) = Json.parseToJsonElement(result as String).jsonPrimitive.content
 
@@ -78,19 +93,46 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
         }
     }
 
+    private val storeReadyEvent =
+        "Pebble.addEventListener('ready', function (e) { window.__ready = JSON.stringify(e.ready); });"
+
+    private suspend fun readyEventSeenByAppCode(runner: JsRunner): String = withTimeout(10.seconds) {
+        var seen: Any? = null
+        while (seen == null || seen == "null") {
+            delay(20)
+            seen = runner.evalWithResult("window.__ready;")
+        }
+        decoded(seen)
+    }
+
     private fun readyEventCarriesTheAppsWatchToken(networkGranted: Boolean) {
         val app = Uuid.random()
-        val js = "Pebble.addEventListener('ready', function (e) { window.__ready = JSON.stringify(e.ready); });"
-        withReadyRunner(app, networkGranted, js) { runner ->
-            val ready = withTimeout(10.seconds) {
-                var seen: Any? = null
-                while (seen == null || seen == "null") {
-                    delay(20)
-                    seen = runner.evalWithResult("window.__ready;")
-                }
-                decoded(seen)
-            }
-            assertEquals("[\"watch:$app:${runner.device.watchInfo.serial}\"]", ready)
+        withReadyRunner(app, networkGranted, storeReadyEvent) { runner ->
+            assertEquals("[\"watch:$app:${runner.device.watchInfo.serial}\"]", readyEventSeenByAppCode(runner))
+        }
+    }
+
+    // The runner's locker entry is a sideloaded app's, whose permanent ID is made from its UUID.
+    private fun permanentId(app: Uuid, serial: String): String {
+        val salt = "MMIxeUT[G9/U#(7V67O^EuADSw,{\$C;B}`>|-nlrQCs|t|k=P_!*LETm,RKc,BG*'"
+        return MessageDigest.getInstance("MD5").digest("$serial${app.toString().uppercase()}$salt".toByteArray())
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    private fun aSwitchedPermanentIdArrivesWithTheNextSession(networkGranted: Boolean) {
+        val app = Uuid.random()
+        val permissions = permissions(networkGranted)
+        withReadyRunner(app, networkGranted, storeReadyEvent, permissions) { runner ->
+            val own = "watch:$app:${runner.device.watchInfo.serial}"
+            assertEquals("[\"$own\"]", readyEventSeenByAppCode(runner))
+            permissions.setWatchappPermission(app, LockerAppPermissionType.PermanentWatchId, PermissionSetting.Allow)
+            assertEquals(own, decoded(runner.evalWithResult("Pebble.getWatchToken();")))
+        }
+        withReadyRunner(app, networkGranted, storeReadyEvent, permissions) { runner ->
+            val permanent = permanentId(app, runner.device.watchInfo.serial)
+            assertEquals("[\"$permanent\"]", readyEventSeenByAppCode(runner))
+            assertEquals(permanent, decoded(runner.evalWithResult("Pebble.getWatchToken();")))
+            assertEquals("account:$app", decoded(runner.evalWithResult("Pebble.getAccountToken();")))
         }
     }
 
@@ -112,6 +154,12 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
 
     @Test
     fun aDeniedAppsReadyEventCarriesItsWatchToken() = readyEventCarriesTheAppsWatchToken(networkGranted = false)
+
+    @Test
+    fun aGrantedAppsSwitchedPermanentIdArrivesWithTheNextSession() = aSwitchedPermanentIdArrivesWithTheNextSession(networkGranted = true)
+
+    @Test
+    fun aDeniedAppsSwitchedPermanentIdArrivesWithTheNextSession() = aSwitchedPermanentIdArrivesWithTheNextSession(networkGranted = false)
 
     @Test
     fun aGrantedAppGetsNoTimelineTokenWithoutEmulation() = timelineTokenFailsWithoutEmulation(networkGranted = true)

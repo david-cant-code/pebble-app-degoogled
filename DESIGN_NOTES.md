@@ -559,7 +559,8 @@ control.
 
 **Surfaces.** Settings > Apps > Watch App Permissions
 (`WatchappPermissionsScreen`) holds the global defaults and an app list;
-the per-app tri-state controls live on each app's detail page
+the per-app tri-state controls and the permanent watch ID switch
+(Watchapp IDs) live on each app's detail page
 (`WatchappPermissionControls`, reused by the list). Where the switch for
 Network-denied sessions (below) applies, the screen holds it too. Where
 the primary layer is not active, an app's per-app controls say, while its
@@ -686,6 +687,22 @@ watch, and apps that keep settings per watch under it can tell two
 watches on one phone apart. Testing a guessed serial against such a
 token takes the secret, which sits in Gravel's private storage, and in
 backups of it, beside the watch serials Gravel keeps there.
+
+**Permanent watch ID.** Some apps keep settings or a sign-in on their own
+servers under upstream's watch token. A switch on each installed app's
+page, off by default, gives that app upstream's token again
+(`LockerAppPermissionType.PermanentWatchId`, a row in the grants' table
+with no default for all apps; `JsTokenUtil`). Turning it on asks first,
+because the token is made without the secret: a guessed serial can be
+tested against it, and the serial gives the watch's permanent ID for every
+developer. An app from a store source the user added gets the ID of the
+developer its listing names, and a sideloaded app one made from its UUID,
+so replacing one with the other changes the ID. A session reads the switch
+once, so its `ready` event and its later calls hand out one ID, and a
+change arrives with the app's next session. The install steps show the
+switch when the file replaces an app that has it on; a store listing or a
+Dev Connection install that replaces one keeps the setting without showing
+it. The account and timeline tokens have no such switch.
 
 ## PebbleKit exposure toggles
 

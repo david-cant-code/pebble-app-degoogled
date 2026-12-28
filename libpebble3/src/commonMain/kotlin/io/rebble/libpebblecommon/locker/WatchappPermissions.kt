@@ -161,4 +161,6 @@ private fun io.rebble.libpebblecommon.WatchConfig.globalDefaultFor(
 ): Boolean = when (type) {
     LockerAppPermissionType.Network -> watchappDefaultNetworkAllowed
     LockerAppPermissionType.Location -> watchappDefaultLocationAllowed
+    // Gravel: turned on per app only.
+    LockerAppPermissionType.PermanentWatchId -> false
 }

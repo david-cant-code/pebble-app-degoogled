@@ -469,7 +469,7 @@ fun LockerAppScreen(topBarParams: TopBarParams, uuid: Uuid?, navBarNav: NavBarNa
                         )
                     }
                     // Fork: phone-side permission surface. For an installed (locker) app,
-                    // show the real per-app controls (internet + location tri-state). For a
+                    // show the real per-app controls (WatchappPermissionControls). For a
                     // store listing not yet installed, show what it declares plus an honest
                     // note that phone-side JS means internet access; the appstore capability
                     // vocabulary can't express "network", so upstream never disclosed it.

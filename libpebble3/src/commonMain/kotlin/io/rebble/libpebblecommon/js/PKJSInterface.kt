@@ -42,17 +42,22 @@ abstract class PKJSInterface(
         }
     }
 
-    /**
-     * Get token of the watch for storing settings: one per app and watch (JsTokenUtil)
-     */
-    open fun getWatchToken(): String {
-        return runBlocking(Dispatchers.IO) {
+    // Gravel: read once, so a session's calls and its ready event agree when the app's permanent watch ID is
+    // switched while it runs.
+    private val sessionWatchToken by lazy {
+        runBlocking(Dispatchers.IO) {
             jsTokenUtil.getWatchToken(
                 uuid = Uuid.parse(jsRunner.appInfo.uuid),
+                developerId = jsRunner.lockerEntry.appstoreData?.developerId,
                 watchInfo = device.watchInfo
             )
         }
     }
+
+    /**
+     * Get token of the watch for storing settings (JsTokenUtil)
+     */
+    open fun getWatchToken(): String = sessionWatchToken
 
     abstract fun showToast(toast: String)
 

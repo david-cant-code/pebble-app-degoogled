@@ -4,6 +4,7 @@ import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.FakeAppMessages
 import io.rebble.libpebblecommon.connection.fakeWatch
 import io.rebble.libpebblecommon.database.entity.LockerEntry
+import io.rebble.libpebblecommon.database.entity.LockerEntryAppstoreData
 import io.rebble.libpebblecommon.metadata.pbw.appinfo.PbwAppInfo
 import io.rebble.libpebblecommon.metadata.pbw.appinfo.Resources
 import kotlinx.coroutines.channels.Channel
@@ -47,7 +48,7 @@ class FakeJsRunner(
 }
 
 /** A runner for [uuid] wired to a fake connected watch; enough for bridge tests. */
-fun fakeJsRunner(uuid: Uuid): FakeJsRunner {
+fun fakeJsRunner(uuid: Uuid, appstoreData: LockerEntryAppstoreData? = null): FakeJsRunner {
     val watch = fakeWatch(connected = true) as ConnectedPebbleDevice
     return FakeJsRunner(
         appInfo = PbwAppInfo(
@@ -65,6 +66,7 @@ fun fakeJsRunner(uuid: Uuid): FakeJsRunner {
             configurable = false,
             pbwVersionCode = "1",
             platforms = emptyList(),
+            appstoreData = appstoreData,
         ),
         device = CompanionAppDevice(watch.identifier, watch.watchInfo, FakeAppMessages()),
     )

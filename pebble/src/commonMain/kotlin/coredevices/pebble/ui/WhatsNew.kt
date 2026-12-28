@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.anopticlabs.gravel.pkjs.PERMANENT_WATCH_ID
 import io.rebble.libpebblecommon.voice.PEBBLE_FW_TRANSCRIPTION_TIMEOUT
 
 /**
@@ -22,7 +23,7 @@ import io.rebble.libpebblecommon.voice.PEBBLE_FW_TRANSCRIPTION_TIMEOUT
  * users on update. The popup auto-shows once per user per bump (`WhatsNewDialog` in
  * composeApp) and can be reopened any time from Settings > About.
  */
-const val WHATS_NEW_VERSION = 15
+const val WHATS_NEW_VERSION = 16
 
 /** A single announced change: a short heading and a paragraph of body. */
 data class WhatsNewEntry(val title: String, val body: String)
@@ -33,6 +34,19 @@ data class WhatsNewEntry(val title: String, val body: String)
  * changelog (that lives in git history and the repo docs).
  */
 val whatsNewEntries: List<WhatsNewEntry> = listOf(
+    WhatsNewEntry(
+        title = "Each app gets its own watch ID",
+        body = "Watchfaces and apps can ask for an ID for your watch. Until now they got a permanent " +
+            "one made from your watch's serial number: the same on every phone, and shared by all of " +
+            "a developer's apps from the app store. Each app now gets its own random ID instead, so " +
+            "that ID no longer links a developer's apps together. It moves to a new phone only with a " +
+            "backup or a phone-to-phone transfer. An app with internet access on can still recognize " +
+            "you by what it saves itself.\n\nBecause the ID changed, an app may treat your watch as a " +
+            "new one and ask you to set it up or sign in again, and settings kept on a developer's " +
+            "servers may not come back. If that happens, the app's page in the Apps tab has a new switch, " +
+            "$PERMANENT_WATCH_ID, that gives that one app its previous ID back. It might fix the app, " +
+            "and it weakens your privacy, so it's off unless you turn it on.",
+    ),
     WhatsNewEntry(
         title = "Index 01 ring support (early beta)",
         body = "Gravel can now pair a Pebble Index 01 ring and bring its recordings into the " +

@@ -1,10 +1,13 @@
 package com.anopticlabs.gravel.pkjs
 
 import io.rebble.libpebblecommon.LibPebbleConfig
+import io.rebble.libpebblecommon.LibPebbleConfigFlow
 import io.rebble.libpebblecommon.WatchConfigFlow
 import io.rebble.libpebblecommon.connection.ConnectedPebbleDevice
 import io.rebble.libpebblecommon.connection.fakeWatch
+import io.rebble.libpebblecommon.database.dao.FakeLockerAppPermissionDao
 import io.rebble.libpebblecommon.js.JsTokenUtil
+import io.rebble.libpebblecommon.locker.WatchappPermissionResolver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
@@ -26,10 +29,12 @@ class JsTokenUtilThreadTest {
 
             override fun timelineId(app: Uuid) = noted("timeline")
         }
-        val util = JsTokenUtil(WatchConfigFlow(MutableStateFlow(LibPebbleConfig())), ids)
+        val config = MutableStateFlow(LibPebbleConfig())
+        val permissions = WatchappPermissionResolver(FakeLockerAppPermissionDao(), LibPebbleConfigFlow(config))
+        val util = JsTokenUtil(WatchConfigFlow(config), ids, permissions)
         val app = Uuid.random()
 
-        util.getWatchToken(app, (fakeWatch(connected = true) as ConnectedPebbleDevice).watchInfo)
+        util.getWatchToken(app, developerId = null, (fakeWatch(connected = true) as ConnectedPebbleDevice).watchInfo)
         util.getAccountToken(app)
         util.getTimelineToken(app)
 

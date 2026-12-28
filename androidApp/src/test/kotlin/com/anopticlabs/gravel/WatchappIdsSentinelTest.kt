@@ -39,12 +39,11 @@ class WatchappIdsSentinelTest {
         TrackedTree.file("libpebble3/src/androidMain/kotlin/io/rebble/libpebblecommon/js/WebViewJsRunner.kt").readText()
     }
 
-    private val tokenCall =
-        """jsTokenUtil\s*\.\s*getWatchToken\(\s*(?:uuid\s*=\s*)?Uuid\.parse\(appInfo\.uuid\)\s*,\s*(?:watchInfo\s*=\s*)?device\.watchInfo\s*,?\s*\)"""
+    private val tokenCall = """withContext\(Dispatchers\.IO\)\s*\{\s*publicJsInterface\s*\.\s*getWatchToken\(\)\s*\}"""
     private val idsAreTheToken = Regex("""val\s+readyDeviceIds\s*=\s*listOf\(\s*$tokenCall\s*,?\s*\)[ \t]*\n""")
     private val idsAreEncoded = Regex("""val\s+readyJson\s*=\s*Json\.encodeToString\(\s*readyDeviceIds\s*\)[ \t]*\n""")
     private val jsonIsSent = Regex("""evaluateInPage\(\s*"window\.signalReady\(\$\{readyJson\}\)"\s*\)""")
-    private val hardwareId = Regex("""\b(btAddress|identifier|serial)\b""")
+    private val deviceRead = Regex("""\b(device|identifier|serial)\b""")
 
     /** What signalReady's text gets wrong, line comments left out; empty when the page is sent the app's watch token alone. */
     private fun readyEventProblems(source: String): List<String> {
@@ -55,7 +54,7 @@ class WatchappIdsSentinelTest {
             if (!idsAreTheToken.containsMatchIn(body)) add("the ready event's list is no longer the app's watch token alone")
             if (!idsAreEncoded.containsMatchIn(body)) add("the ready event's JSON is no longer that list")
             if (!jsonIsSent.containsMatchIn(body)) add("the page is no longer sent that JSON")
-            if (hardwareId.containsMatchIn(body)) add("signalReady reads the watch's Bluetooth address, identifier or serial")
+            if (deviceRead.containsMatchIn(body)) add("signalReady reads the watch it runs for")
         }
     }
 
@@ -64,7 +63,7 @@ class WatchappIdsSentinelTest {
         return runner.replace(old, new)
     }
 
-    private val list = "listOf(jsTokenUtil.getWatchToken(Uuid.parse(appInfo.uuid), device.watchInfo))"
+    private val list = "listOf(withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() })"
     private val send = "            evaluateInPage(\"window.signalReady(\${readyJson})\")\n"
     private val addressSend = "            evaluateInPage(\"window.signalReady(['\${device.watchInfo.btAddress}'])\")\n"
 
@@ -92,8 +91,7 @@ class WatchappIdsSentinelTest {
 
     @Test
     fun harmlessRewritesPass() {
-        val wrapped = "listOf(\n            jsTokenUtil.getWatchToken(\n                uuid = Uuid.parse(appInfo.uuid),\n" +
-            "                watchInfo = device.watchInfo,\n            ),\n        )"
+        val wrapped = "listOf(\n            withContext(Dispatchers.IO) {\n                publicJsInterface.getWatchToken()\n            },\n        )"
         assertEquals(emptyList(), readyEventProblems(edited(list, wrapped)))
         val commented = edited("        val readyJson = ", "        // not the watch's identifier or serial\n        val readyJson = ")
         assertEquals(emptyList(), readyEventProblems(commented))

@@ -73,6 +73,18 @@ class WatchappPermissionResolverTest {
     }
 
     @Test
+    fun thePermanentWatchIdHasNoGlobalDefault() = runTest {
+        val f = fixture(networkDefault = true, locationDefault = true)
+        assertFalse(f.resolver.globalDefault(LockerAppPermissionType.PermanentWatchId).first())
+        assertFalse(f.resolver.isWatchappPermissionGranted(uuid, LockerAppPermissionType.PermanentWatchId))
+        assertFalse(f.resolver.watchappPermissionGranted(uuid, LockerAppPermissionType.PermanentWatchId).first())
+
+        f.resolver.setWatchappPermission(uuid, LockerAppPermissionType.PermanentWatchId, PermissionSetting.Allow)
+        assertTrue(f.resolver.isWatchappPermissionGranted(uuid, LockerAppPermissionType.PermanentWatchId))
+        assertFalse(f.resolver.isWatchappPermissionGranted(other, LockerAppPermissionType.PermanentWatchId))
+    }
+
+    @Test
     fun asymmetricDefaultsResolvePerCapability() = runTest {
         // Symmetric defaults cannot tell the two capability-to-config-field mappings
         // apart, so a cross-wire (Location reading the network default, or the

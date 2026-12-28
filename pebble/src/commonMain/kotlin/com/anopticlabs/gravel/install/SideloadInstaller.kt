@@ -89,6 +89,8 @@ data class PendingApp(
     val replaces: InstalledApp?,
     val network: PermissionSetting,
     val location: PermissionSetting,
+    /** Null unless the app it replaces has its permanent watch ID on. */
+    val permanentWatchId: PermissionSetting?,
     /** The companion packages the file names, as shown. */
     val companions: List<String>,
     /** Whether the app's phone-side messages go through PebbleKit 2, by the same rule the sessions use. */
@@ -224,6 +226,8 @@ class SideloadInstaller(
                 replaces = replaces?.let { InstalledApp(shownText(it.title).ifEmpty { "(no name)" }, it.version?.let(::shownText)) },
                 network = startingSetting(LockerAppPermissionType.Network),
                 location = startingSetting(LockerAppPermissionType.Location),
+                permanentWatchId = startingSetting(LockerAppPermissionType.PermanentWatchId)
+                    .takeIf { it == PermissionSetting.Allow },
                 companions = info.companionApp?.android?.apps.orEmpty()
                     .mapNotNull { it.pkg }
                     .distinct()
@@ -263,6 +267,9 @@ class SideloadInstaller(
             when (type) {
                 LockerAppPermissionType.Network -> app.copy(network = setting)
                 LockerAppPermissionType.Location -> app.copy(location = setting)
+                // Turning it on for an app that has it off asks first, on the app's page.
+                LockerAppPermissionType.PermanentWatchId ->
+                    if (app.permanentWatchId == null) app else app.copy(permanentWatchId = setting)
             }
         }
     }
@@ -286,7 +293,11 @@ class SideloadInstaller(
             try {
                 target.sideload(
                     app.file,
-                    mapOf(LockerAppPermissionType.Network to app.network, LockerAppPermissionType.Location to app.location),
+                    mapOf(
+                        LockerAppPermissionType.Network to app.network,
+                        LockerAppPermissionType.Location to app.location,
+                        LockerAppPermissionType.PermanentWatchId to (app.permanentWatchId ?: PermissionSetting.FollowGlobal),
+                    ),
                 )
             } finally {
                 delete(app.file)
