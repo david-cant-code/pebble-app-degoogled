@@ -667,7 +667,9 @@ without the serial, and with timeline emulation off the timeline token
 fails. The `ready` event hands the app that same watch token, where
 upstream's carries the watch's Bluetooth address
 (`WebViewJsRunner.signalReady`). A sideloaded app that declares another
-app's UUID replaces that app and gets its IDs.
+app's UUID replaces that app and gets its IDs. A store app whose file
+names another app than its locker entry gets no PebbleKit JS or PebbleKit
+session (Files and links from other apps).
 
 The secret is a file among the app's own files (`WatchappIdSecret`), made
 the first time an ID is derived. From API 28 client-side encrypted
@@ -2703,7 +2705,10 @@ firmware processes it lacks), whose binaries name another app, whose
 phone-side code is over 8 MiB, or whose appinfo.json or a manifest.json
 is over 1 MiB. A store app the watch asks for gets all of these checks
 but the built-in id one when it is sent (`AppFetchProvider`), and its
-appinfo.json must name the app the watch asked for. The app and
+appinfo.json must name the app the watch asked for. When an app starts
+on the watch, its PebbleKit JS and PebbleKit sessions start only if the
+file's appinfo.json names the locker entry's app
+(`CompanionAppLifecycleManager.handleNewRunningApp`). The app and
 firmware readers (`disk.pbw.DiskUtil`, `disk.pbz.DiskUtil`) both check
 a file's archive structure before opening it.
 

@@ -8,8 +8,9 @@ import kotlin.test.assertTrue
 /**
  * Source sentinel for Gravel's call sites in the upstream-owned
  * `CompanionAppLifecycleManager`, which no unit test can construct (Room and WebView
- * dependencies): in `handleNewRunningApp` the one-shot read of the Network grant and the
- * PebbleKit toggle, Network grant and denied-session switch watcher launches, and in
+ * dependencies): in `handleNewRunningApp` the comparison of the file's app with the locker
+ * entry, the one-shot read of the Network grant and the PebbleKit toggle, Network grant and
+ * denied-session switch watcher launches, and in
  * `createCompanionApps` the `shouldRunPkjs` gate and the PebbleKit toggle session gate. A sync
  * merge that resolves any of these to upstream's text removes the call, which the called
  * functions' own tests cannot notice.
@@ -17,7 +18,8 @@ import kotlin.test.assertTrue
  * The checks match text with line comments removed. Each watcher's arguments are matched inside
  * that watcher's own call or block. Not checked: the session generation the watchers are given,
  * text inside a block comment, which would satisfy a check, and which function the matched text
- * sits in: every check but the watchers' arguments is satisfied by a match anywhere in the file.
+ * sits in: every check but the watchers' arguments is satisfied by a match anywhere in the file,
+ * the file's app comparison by one right after a `val pbw = PbwApp(...)` in any function.
  * [knownBadEditsAreNoticed] applies known-bad edits to the real source; not every check has one.
  */
 class CompanionSessionGateSentinelTest {
@@ -30,6 +32,8 @@ class CompanionSessionGateSentinelTest {
     private val networkPermission = """lockerEntry\s*\.\s*id\s*,\s*LockerAppPermissionType\s*\.\s*Network\s*\)"""
     private val restartCallback = Regex("""requestRestart\s*=\s*sessionCoordinator\s*::\s*requestRestart""")
     private val ownApp = Regex("""app\s*=\s*lockerEntry\s*\.\s*id\s*,""")
+    private val pbwLoad = Regex("""val\s+pbw\s*=\s*PbwApp\(""")
+    private val fileAppGuard = Regex("""^\s*if\s*\(\s*!\s*pbw\s*\.\s*namesApp\(\s*lockerEntry\s*\.\s*id\s*\)\s*\)\s*\{""")
 
     private fun code(text: String) = text.lines().joinToString("\n") { it.substringBefore("//") }
 
@@ -45,12 +49,25 @@ class CompanionSessionGateSentinelTest {
         return null
     }
 
+    /** The text after the bracket that closes [head]'s first match; [head] ends on the opening one. */
+    private fun following(text: String, head: Regex): String? {
+        val inside = enclosedBy(text, head) ?: return null
+        return text.substring(head.find(text)!!.range.last + inside.length + 2)
+    }
+
     /** The message of every check that [text] fails. */
     private fun problems(text: String): List<String> = buildList {
         val code = code(text)
         fun check(holds: Boolean, message: String) {
             if (!holds) add(message)
         }
+
+        // The comparison is the statement after the file's load, and its block is a log line, the stop and the return.
+        val refusal = enclosedBy(following(code, pbwLoad).orEmpty(), fileAppGuard).orEmpty().trim()
+        check(
+            Regex("""^(?:logger\s*\.\s*w\s*\{[^\n]*\}\s*)?handleAppStop\(\)\s*return$""").matches(refusal),
+            "handleNewRunningApp no longer ends a session whose file names another app than its locker entry",
+        )
 
         check(
             Regex("""val\s+networkGranted\s*=\s*watchappPermissions\s*\.\s*isWatchappPermissionGranted\(\s*$networkPermission""")
@@ -158,12 +175,43 @@ class CompanionSessionGateSentinelTest {
         return replaceFirst(old, new)
     }
 
+    private val fileAppRefusal = """            if (!pbw.namesApp(lockerEntry.id)) {
+                logger.w { "Not starting companion apps for ${'$'}{lockerEntry.id}: its pbw's appinfo names another app" }
+                handleAppStop()
+                return
+            }
+"""
     private val grantWatcherBaseline = "builtWith = networkGranted,"
     private val toggleWatcherBaseline = "builtWith = watchConfig.allowsPlatformCompanionSession(pbw.info, pkjsRunning),"
 
     @Test
     fun knownBadEditsAreNoticed() {
         val edits: Map<String, Pair<String, (String) -> String>> = mapOf(
+            "the file's app is not compared" to ("names another app than its locker entry" to {
+                it.edited("if (!pbw.namesApp(lockerEntry.id)) {", "if (false) {")
+            }),
+            "the file's app is compared with itself" to ("names another app than its locker entry" to {
+                it.edited("pbw.namesApp(lockerEntry.id)", "pbw.namesApp(Uuid.parse(pbw.info.uuid))")
+            }),
+            "a file that names another app is logged and its session built" to ("names another app than its locker entry" to {
+                it.edited("                handleAppStop()\n                return\n            }\n            if (runningApps", "            }\n            if (runningApps")
+            }),
+            "the file's app is compared only for apps with phone-side code" to ("names another app than its locker entry" to {
+                it.edited("            if (!pbw.namesApp(lockerEntry.id)) {", "            if (pbw.hasPKJS) if (!pbw.namesApp(lockerEntry.id)) {")
+            }),
+            "a refused session is stopped only for apps with phone-side code" to ("names another app than its locker entry" to {
+                it.edited("                handleAppStop()\n                return\n            }\n            if (runningApps", "                if (pbw.hasPKJS) handleAppStop()\n                return\n            }\n            if (runningApps")
+            }),
+            "a refused session is stopped under a condition on the line above" to ("names another app than its locker entry" to {
+                it.edited("                handleAppStop()\n                return\n            }\n            if (runningApps", "                if (pbw.hasPKJS)\n                    handleAppStop()\n                return\n            }\n            if (runningApps")
+            }),
+            "a file that names another app returns early only without phone-side code" to ("names another app than its locker entry" to {
+                it.edited("                handleAppStop()\n                return\n            }\n            if (runningApps", "                if (!pbw.hasPKJS) return\n                handleAppStop()\n                return\n            }\n            if (runningApps")
+            }),
+            "the file's app is compared once the companion apps exist" to ("names another app than its locker entry" to {
+                val built = "            runningApps.value = newApps\n"
+                it.edited(fileAppRefusal, "").edited(built, built + fileAppRefusal)
+            }),
             "the one-shot read takes the Location grant" to ("reads the app's Network grant once" to {
                 it.edited(".isWatchappPermissionGranted(lockerEntry.id, LockerAppPermissionType.Network)", ".isWatchappPermissionGranted(lockerEntry.id, LockerAppPermissionType.Location)")
             }),
@@ -235,6 +283,15 @@ class CompanionSessionGateSentinelTest {
                         "                    .watchappPermissionGranted(lockerEntry.id, LockerAppPermissionType.Network)\n" +
                         "                activeAppScope.launchNetworkGrantWatcher(\n                    grant = grantFlow,",
                 )
+            },
+            "the file's load is broken over lines" to {
+                it.edited(
+                    "PbwApp(lockerPBWCache.getPBWFileForApp(lockerEntry.id, lockerEntry.version, locker))",
+                    "PbwApp(\n                lockerPBWCache.getPBWFileForApp(\n                    lockerEntry.id, lockerEntry.version, locker,\n                ),\n            )",
+                )
+            },
+            "a file that names another app is refused without a log line" to {
+                it.edited("                logger.w { \"Not starting companion apps for", "                // logger.w { \"Not starting companion apps for")
             },
             "another watcher reuses the restart callback" to {
                 it.edited(

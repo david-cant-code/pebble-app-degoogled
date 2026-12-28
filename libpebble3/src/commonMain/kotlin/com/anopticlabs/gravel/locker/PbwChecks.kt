@@ -89,6 +89,12 @@ fun PbwApp.binariesNameItsAppId(): Boolean {
     }
 }
 
+/**
+ * Whether this PBW's appinfo.json names the app [id], however its uuid is capitalized; a malformed uuid names no app.
+ * Throws if appinfo.json cannot be read.
+ */
+fun PbwApp.namesApp(id: Uuid): Boolean = Uuid.parseOrNull(info.uuid) == id
+
 /** Whether this PBW's phone-side code, if it has any, is at most [MAX_PKJS_BYTES]. */
 fun PbwApp.pkjsWithinLimit(): Boolean {
     if (!hasPKJS) return true

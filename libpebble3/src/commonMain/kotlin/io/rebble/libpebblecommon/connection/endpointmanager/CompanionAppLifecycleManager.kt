@@ -1,6 +1,7 @@
 package io.rebble.libpebblecommon.connection.endpointmanager
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.locker.namesApp
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.shouldRunPkjs
 import com.anopticlabs.gravel.watchapp.InjectedWatchAppCaptures
@@ -143,6 +144,12 @@ class CompanionAppLifecycleManager(
                     exceptionHandler
 
             val pbw = PbwApp(lockerPBWCache.getPBWFileForApp(lockerEntry.id, lockerEntry.version, locker))
+            // Gravel: companion apps act under the UUID the file declares (IDs, storage, permission reads).
+            if (!pbw.namesApp(lockerEntry.id)) {
+                logger.w { "Not starting companion apps for ${lockerEntry.id}: its pbw's appinfo names another app" }
+                handleAppStop()
+                return
+            }
             if (runningApps.value.isNotEmpty()) {
                 logger.w { "App ${lockerEntry.id} is already running, stopping it before starting a new one" }
                 runningApps.value.forEach { it.stop() }
