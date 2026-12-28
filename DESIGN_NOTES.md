@@ -650,10 +650,12 @@ session ended this way, by the document-commit guard, or by
 `endGrantedSessionOnDenial` also stops its location watches
 (`GeolocationInterface.endWatches`).
 
-**Dependency.** `androidx.webkit` (1.16.0) is added for `ProxyController`,
-and the runner also logs its multi-process query at session start: current
-stable, Apache-2.0, on Google's Maven (F-Droid
-deliverable), no known advisories, non-deprecated API surface.
+**Dependency.** `androidx.webkit` (1.16.0) is added for `ProxyController`;
+the settings pages' own profile and the clears between apps
+(`WebViewCompat`, `ProfileStore`, `WebStorageCompat`) use it too, and the
+runner also logs its multi-process query at session start: current stable,
+Apache-2.0, on Google's Maven (F-Droid deliverable), no known advisories,
+non-deprecated API surface.
 
 ## Watchapp IDs
 
@@ -719,12 +721,41 @@ tokens Rebble gave apps are replaced the same way at launch, and deleted
 from the locker at a launch that finds no saved copy before a session
 starts (`Housekeeping`). While the secret is not stored, saved data is
 left as it is. Copies this does not reach include a token in another
-form (hashed, for example), on a server, in the app's storage on the
-watch or in what the WebView keeps for a settings page's site; one for a
-watch Gravel no longer lists; upstream's token for the developer of a
-listing that has since been replaced; upstream's account token; and an
-item an app named after its account token while that was empty (0.5.2,
-or signed out before it).
+form (hashed, for example), on a server or in the app's storage on the
+watch; one for a watch Gravel no longer lists; upstream's token for the
+developer of a listing that has since been replaced; upstream's account
+token; and an item an app named after its account token while that was
+empty (0.5.2, or signed out before it).
+
+**Watchapp browser data.** PebbleKit JS sessions with Network on share one
+page origin, where IndexedDB, the Cache API and partitioned cookies
+outlive the session, so one app could leave an ID there for the next.
+`WatchappBrowserData` deletes the cookies, page storage and caches the
+WebView keeps in its default profile before each session's page loads. The
+list of client hints a site asked for stays (Chromium 153.0.8010.11,
+`aw_client_hints.cc`, `PersistClientHints`). A session whose clear does
+not finish within 10 seconds loads no page, and the app's JavaScript stays
+off until its next session. While the clear runs, the app's companion
+session, its messages and a switch to another app wait too. An app keeps
+its `localStorage`, which Gravel stores itself.
+
+Settings pages load in a WebView profile of their own, cleared the same
+way before a page loads and again after it closes. A clear also empties
+the `localStorage` of a page that is open in the profile, which is saved
+as the app's settings, so neither clear starts while another settings
+screen has a page open, and a page opened under such an overlap finds what
+the other one left. A closed page is destroyed after its save, or after 3
+seconds, because one that is not destroyed goes on running and storing; a
+screen opened meanwhile waits for that. If the clear after a close does
+not happen, because Gravel's process ended for example, the one before the
+next page does it.
+
+On a WebView without `DELETE_BROWSING_DATA` or `MULTI_PROFILE`
+(`WebViewFeature`), settings pages share the default profile, and opening
+or closing one removes its cookies alone, the running session's among
+them. Without `DELETE_BROWSING_DATA`, or without `MULTI_PROFILE` while a
+settings screen is open, the clear before a session leaves the Cache API
+alone and does not wait for the delete of IndexedDB.
 
 ## PebbleKit exposure toggles
 

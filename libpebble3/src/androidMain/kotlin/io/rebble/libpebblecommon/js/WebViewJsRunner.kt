@@ -34,6 +34,7 @@ import com.anopticlabs.gravel.pkjs.DENY_HOST_PAGE_URL
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.PkjsRequestPlan
 import com.anopticlabs.gravel.pkjs.SavedWatchappIds
+import com.anopticlabs.gravel.pkjs.WatchappBrowserData
 import com.anopticlabs.gravel.pkjs.planPkjsRequest
 import com.anopticlabs.gravel.pkjs.shouldRunPkjs
 import com.anopticlabs.gravel.pkjs.toWebResourceResponse
@@ -488,6 +489,12 @@ class WebViewJsRunner(
         // Gravel: before the app load, so the app's code finds its saved data under the IDs this session gives it.
         val watchToken = withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() }
         savedWatchappIds.updateForSession(lockerEntry, appInfo.uuid, device.watchInfo.serial, watchToken)
+        // Gravel: before the app load, to delete what other apps' code left in the WebView (limits: DESIGN_NOTES.md,
+        // "Watchapp browser data").
+        if (!WatchappBrowserData.clearBeforeSession()) {
+            logger.e { "Not loading ${appInfo.longName} (${appInfo.uuid}): what earlier sessions left in the WebView was not cleared" }
+            return
+        }
         // Below the gate's return, so a session refused there installs no override
         // (WebViewJsRunnerStartOrderSentinelTest).
         applyNetworkProxy(networkAllowed)

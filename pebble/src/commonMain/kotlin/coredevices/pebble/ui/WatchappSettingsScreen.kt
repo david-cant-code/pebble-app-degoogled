@@ -72,6 +72,12 @@ internal expect fun webViewFactory(
 internal expect suspend fun restoreLocalStorage(webView: NativeWebView)
 internal expect fun persistLocalStorage(webView: NativeWebView)
 
+// Gravel: clears what the WebView keeps for settings pages before a page loads and after it closes (limits:
+// DESIGN_NOTES.md, "Watchapp browser data").
+internal expect fun settingsScreenOpened()
+internal expect suspend fun clearEarlierSettingsPages(): Boolean
+internal expect fun settingsScreenClosed(pages: List<NativeWebView>)
+
 // onRendererGone runs on the main thread once the page's renderer process has exited.
 @Composable
 internal expect fun rememberPlatformWebViewParams(onRendererGone: () -> Unit): PlatformWebViewParams?
@@ -129,6 +135,16 @@ fun WatchappSettingsScreen(
             androidWebSettings.domStorageEnabled = true
             iOSWebSettings.isInspectable = true
         }
+        // A session that restarts while the screen fades out makes a second page.
+        val pages = remember { mutableListOf<NativeWebView>() }
+        DisposableEffect(Unit) {
+            settingsScreenOpened()
+            onDispose { settingsScreenClosed(pages) }
+        }
+        var earlierPagesCleared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            if (clearEarlierSettingsPages()) earlierPagesCleared = true else coreNav.goBack()
+        }
         val interceptor = remember {
             SettingsRequestInterceptor(
                 onSuccess = { data ->
@@ -179,13 +195,14 @@ fun WatchappSettingsScreen(
                 )
             }
         ) { paddingValues ->
-            pkjsSession?.uuid?.let { uuid ->
+            // No page for a session that replaces the first one: the URL is not that app's.
+            pkjsSession?.uuid?.takeIf { earlierPagesCleared && it == originalSessionUuid }?.let { uuid ->
                 WebView(
                     state = state,
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
                     navigator = navigator,
                     platformWebViewParams = platformWebViewParams,
-                    factory = { webViewFactory(it, uuid) }
+                    factory = { webViewFactory(it, uuid).also(pages::add) }
                 )
             }
         }

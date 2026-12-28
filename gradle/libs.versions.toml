@@ -31,7 +31,8 @@ androidx-core = "1.19.0"
 # WebSocket handshakes that shouldInterceptRequest cannot see). Current stable at
 # time of adding (released 2026-05-06); Apache-2.0; on Google's Maven, so F-Droid
 # deliverable; no known advisories; ProxyController / WebViewFeature.PROXY_OVERRIDE
-# are stable (non-deprecated, non-experimental) API in this version.
+# are stable (non-deprecated, non-experimental) API in this version. Its other uses:
+# DESIGN_NOTES.md, "Watchapp permissions", Dependency.
 androidx-webkit = "1.16.0"
 monitorVersion = "1.8.0"
 androidXTestVersion = "1.7.0"

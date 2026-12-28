@@ -1,0 +1,86 @@
+package com.anopticlabs.gravel.pkjs
+
+import coredevices.coreapp.TrackedTree
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Source sentinel for how the settings screen uses WatchappBrowserData: it reports when it opens and
+ * closes, loads its page after the clear, and gives the page the settings profile.
+ * WatchappBrowserDataTest checks what those calls do on a device, without the screen.
+ *
+ * The checks leave out lines that start with //. Text in a block comment, or in a comment after code, would satisfy them.
+ */
+class SettingsPageBrowserDataSentinelTest {
+
+    private val common = "pebble/src/commonMain/kotlin/coredevices/pebble/ui/WatchappSettingsScreen.kt"
+    private val android = "pebble/src/androidMain/kotlin/coredevices/pebble/ui/WatchappSettingsScreen.android.kt"
+    private val sources by lazy { listOf(common, android).associateWith { TrackedTree.file(it).readText() } }
+
+    private class Check(val file: String, val problem: String, val pattern: Regex, val badEdit: Pair<String, String>)
+
+    private fun delegation(suspending: String, name: String, parameter: String, argument: String, type: String = "") = Check(
+        android,
+        "$name no longer calls WatchappBrowserData",
+        Regex.fromLiteral("internal actual ${suspending}fun $name($parameter)$type = WatchappBrowserData.$name($argument)"),
+        "= WatchappBrowserData.$name($argument)" to "= Unit",
+    )
+
+    private val checks = listOf(
+        Check(
+            common, "the screen no longer reports that it opened and closed, with its pages",
+            Regex("""DisposableEffect\(Unit\) \{\s*settingsScreenOpened\(\)\s*onDispose \{ settingsScreenClosed\(pages\) \}\s*\}"""),
+            "settingsScreenClosed(pages)" to "settingsScreenClosed(emptyList())",
+        ),
+        Check(
+            common, "the screen no longer keeps each page it makes",
+            Regex("""factory = \{ webViewFactory\(it, uuid\)\.also\(pages::add\) \}"""),
+            ".also(pages::add)" to "",
+        ),
+        Check(
+            common, "the screen no longer clears before it marks the clear as done",
+            Regex("""if \(clearEarlierSettingsPages\(\)\) earlierPagesCleared = true else coreNav\.goBack\(\)"""),
+            "if (clearEarlierSettingsPages()) earlierPagesCleared = true else coreNav.goBack()" to "earlierPagesCleared = true",
+        ),
+        Check(
+            common, "the page can load before the clear is done, or for another app's session",
+            Regex(
+                """pkjsSession\?\.uuid\?\.takeIf \{ earlierPagesCleared && it == originalSessionUuid \}\?\.let \{ uuid ->""" +
+                    """\s*WebView\(""",
+            ),
+            " && it == originalSessionUuid" to "",
+        ),
+        Check(
+            android, "the page's view no longer gets the settings profile before anything else",
+            Regex("""defaultWebViewFactory\(params\)\.apply \{\s*WatchappBrowserData\.useSettingsProfile\(this\)\n"""),
+            "    WatchappBrowserData.useSettingsProfile(this)\n" to "",
+        ),
+        delegation("", "settingsScreenOpened", "", ""),
+        delegation("suspend ", "clearEarlierSettingsPages", "", "", ": Boolean"),
+        delegation("", "settingsScreenClosed", "pages: List<NativeWebView>", "pages"),
+    )
+
+    private fun problems(sources: Map<String, String>): List<String> {
+        val code = sources.mapValues { (_, text) -> text.lines().filterNot { it.trim().startsWith("//") }.joinToString("\n") }
+        return checks.filterNot { it.pattern.containsMatchIn(code.getValue(it.file)) }.map { it.problem }
+    }
+
+    @Test
+    fun theScreenClearsAroundItsPage() {
+        assertEquals(emptyList(), problems(sources))
+    }
+
+    @Test
+    fun knownBadEditsAreNoticed() {
+        for (check in checks) {
+            val (old, new) = check.badEdit
+            val source = sources.getValue(check.file)
+            assertTrue(old in source, "the source no longer holds the text this edit replaces: $old")
+            val edited = source.replaceFirst(old, new)
+            assertEquals(listOf(check.problem), problems(sources + (check.file to edited)))
+            val oldText = source.lines().joinToString("\n") { "// $it" }
+            assertEquals(listOf(check.problem), problems(sources + (check.file to "$edited\n$oldText")), "with the old text in line comments")
+        }
+    }
+}
