@@ -136,6 +136,22 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
         }
     }
 
+    // As apps that name each saved setting after the watch token do it.
+    private val readThenSaveTheme =
+        "var name = Pebble.getWatchToken() + '_theme'; window.__theme = '' + localStorage.getItem(name); localStorage.setItem(name, 'dark');"
+
+    private fun settingsSavedUnderTheWatchTokenSurviveTheSwitch(networkGranted: Boolean) {
+        val app = Uuid.random()
+        val permissions = permissions(networkGranted)
+        val seen = listOf(PermissionSetting.FollowGlobal, PermissionSetting.Allow, PermissionSetting.FollowGlobal).map { switch ->
+            runBlocking { permissions.setWatchappPermission(app, LockerAppPermissionType.PermanentWatchId, switch) }
+            withReadyRunner(app, networkGranted, readThenSaveTheme, permissions) { runner ->
+                decoded(runner.evalWithResult("window.__theme;")) to decoded(runner.evalWithResult("'' + localStorage.length;"))
+            }
+        }
+        assertEquals(listOf("null" to "1", "dark" to "1", "dark" to "1"), seen)
+    }
+
     private fun timelineTokenFailsWithoutEmulation(networkGranted: Boolean) {
         timeline.emulated = false
         withReadyRunner(Uuid.random(), networkGranted) { runner ->
@@ -160,6 +176,12 @@ class WatchappIdsRunnerTest private constructor(private val timeline: TimelineSw
 
     @Test
     fun aDeniedAppsSwitchedPermanentIdArrivesWithTheNextSession() = aSwitchedPermanentIdArrivesWithTheNextSession(networkGranted = false)
+
+    @Test
+    fun aGrantedAppsSettingsSavedUnderItsWatchTokenSurviveTheSwitch() = settingsSavedUnderTheWatchTokenSurviveTheSwitch(networkGranted = true)
+
+    @Test
+    fun aDeniedAppsSettingsSavedUnderItsWatchTokenSurviveTheSwitch() = settingsSavedUnderTheWatchTokenSurviveTheSwitch(networkGranted = false)
 
     @Test
     fun aGrantedAppGetsNoTimelineTokenWithoutEmulation() = timelineTokenFailsWithoutEmulation(networkGranted = true)

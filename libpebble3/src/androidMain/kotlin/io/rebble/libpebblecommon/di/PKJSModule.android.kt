@@ -25,6 +25,7 @@ actual val pkjsPlatformModule: Module = module {
             notificationConfigFlow = get(),
             watchappPermissions = get(),
             networkDenyEnforcement = get(),
+            savedWatchappIds = get(),
         )
     } bind JsRunner::class
 }

@@ -97,6 +97,23 @@ class WatchappIdsSentinelTest {
         assertEquals(emptyList(), readyEventProblems(commented))
     }
 
+    @Test
+    fun savedIdsAreReplacedForTheKnownWatchesAndRebblesTokensDroppedAtLaunch() {
+        val common = "libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon"
+        val module = TrackedTree.file("$common/di/LibPebbleModule.kt").readText()
+        assertTrue(
+            Regex("""val knownWatches = get<Database>\(\)\.knownWatchDao\(\)\s*SavedWatchappIds\(\s*get\(\),\s*\{ knownWatches\.knownWatches\(\)\.map \{ it\.serial \} \}\) \{ createJSSettings\(get\(\), it\) \}""")
+                .containsMatchIn(module),
+            "libpebble3 no longer gives SavedWatchappIds the known watches' serials and the apps' localStorage",
+        )
+        val housekeeping = TrackedTree.file("$common/Housekeeping.kt").readText()
+        assertTrue(
+            Regex("""fun init\(\) \{\n(?: *//.*\n)* {8}libPebbleCoroutineScope\.launch \{ savedWatchappIds\.dropRebbleTimelineTokens\(lockerEntryDao\) }\n""")
+                .containsMatchIn(housekeeping),
+            "Housekeeping.init no longer drops the timeline tokens Rebble gave apps",
+        )
+    }
+
     private val settingsScreen = "pebble/src/commonMain/kotlin/coredevices/pebble/ui/WatchSettingsScreen.kt"
     private val copyTokenItem =
         Regex("""basicSettingsActionItem\(\s*title = "Copy PKJS account token",(.*?)\n {16}\),""", RegexOption.DOT_MATCHES_ALL)
@@ -134,8 +151,12 @@ class WatchappIdsSentinelTest {
     fun theSecretIsInTheBackedUpFilesDirectory() {
         val source = TrackedTree.file("$pkjs/HmacWatchappIds.kt").readText()
         assertTrue(
-            Regex("""WatchappIdSecret\(\s*File\(\s*context\s*\.\s*filesDir\s*,\s*WATCHAPP_ID_SECRET_FILE\s*\)\s*\)""").containsMatchIn(source),
+            Regex("""WatchappIdSecret\(\s*File\(\s*context\s*\.\s*filesDir\s*,\s*WATCHAPP_ID_SECRET_FILE\s*\)\s*\)\n""").containsMatchIn(source),
             "installWatchappIds no longer keeps its secret in the files directory",
+        )
+        assertTrue(
+            Regex("""override val lasting: Boolean get\(\) = secret\.isStored\(\)""").containsMatchIn(source),
+            "installWatchappIds no longer says when its secret is not stored",
         )
         assertTrue(
             Regex("""const val WATCHAPP_ID_SECRET_FILE = "watchapp_id_secret"""").containsMatchIn(source),

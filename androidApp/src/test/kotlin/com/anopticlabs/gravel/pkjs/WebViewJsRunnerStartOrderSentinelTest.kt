@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 /**
  * Source sentinel for the statement order in `WebViewJsRunner.start()`: the `shouldRunPkjs` gate's
- * return, then the proxy override, then the app load. A device test cannot read the override
+ * return, then the proxy override, then the app load, with the swap of the app's saved IDs above that load. A device test cannot read the override
  * back: ProxyController has no getter for it (androidx.webkit 1.16.0, ProxyController). Also the
  * gate's inputs, which otherwise only device tests check.
  *
@@ -30,10 +30,16 @@ class WebViewJsRunnerStartOrderSentinelTest {
     private val proxyOverride = Regex("""(?m)^ {8}applyNetworkProxy\(networkAllowed\)\s*$""")
     private val appLoad = Regex("""(?m)^ {8}loadApp\(""")
 
+    private val idSwap = Regex(
+        """(?m)^ {8}savedWatchappIds\.updateForSession\(lockerEntry, appInfo\.uuid, device\.watchInfo\.serial, watchToken\)\s*$""",
+    )
+    private val sessionToken = Regex("""(?m)^ {8}val watchToken = withContext\(Dispatchers\.IO\) \{ publicJsInterface\.getWatchToken\(\) }\s*$""")
+
     private val otherGateInputs = "start()'s gate no longer decides from the grant and the switch start() read, and the app's enforcement"
     private val noSwitchRead = "start() no longer reads the switch from the live config above its gate"
     private val noOverride = "start() no longer applies the proxy override for the grant it read, as a statement of its own"
     private val overrideAboveGate = "start() applies the proxy override above the gate that can refuse the session"
+    private val noIdSwap = "start() no longer swaps the app's saved IDs for the session's, as a statement of its own above the app load"
     private val loadBeforeOverride = "start() loads the app before the proxy override is applied"
 
     /** The message of every check that [text] fails. */
@@ -51,6 +57,8 @@ class WebViewJsRunnerStartOrderSentinelTest {
             if ((switchRead.find(body)?.range?.first ?: Int.MAX_VALUE) > gateHead.range.first) add(noSwitchRead)
             if (override.range.first < refusal.range.first) add(overrideAboveGate)
             if (load.range.first < override.range.first) add(loadBeforeOverride)
+            val swap = idSwap.find(body)
+            if (swap == null || swap.range.first > load.range.first || !sessionToken.containsMatchIn(body)) add(noIdSwap)
         }
     }
 
@@ -70,6 +78,7 @@ class WebViewJsRunnerStartOrderSentinelTest {
         val gateHead = "        if (!shouldRunPkjs("
         val load = "        loadApp(jsPath.toString())\n"
         val switchArgument = "networkDenyEnforcement, switchOn))"
+        val swap = "        savedWatchappIds.updateForSession(lockerEntry, appInfo.uuid, device.watchInfo.serial, watchToken)\n"
         val edits: Map<String, Pair<String, (String) -> String>> = mapOf(
             "the override is applied above the gate again" to
                 (overrideAboveGate to { it.edited(override, "").edited(gateHead, override + gateHead) }),
@@ -81,6 +90,11 @@ class WebViewJsRunnerStartOrderSentinelTest {
                 (otherGateInputs to { it.edited(switchArgument, "networkDenyEnforcement, true))") }),
             "the gate treats the primary layer as active" to
                 (otherGateInputs to { it.edited(switchArgument, "FixedNetworkDenyEnforcement(true), switchOn))") }),
+            "the saved IDs are swapped after the load" to (noIdSwap to { it.edited(swap, "").edited(load, load + swap) }),
+            "the saved IDs are swapped in the background" to
+                (noIdSwap to { it.edited(swap, "        scope.launch { ${swap.trim()} }\n") }),
+            "the swap gets another token than the session" to
+                (noIdSwap to { it.edited("val watchToken = withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() }", "val watchToken = \"\"") }),
             "the switch is a constant" to
                 (noSwitchRead to { it.edited("val switchOn = libPebble.config.value.watchConfig.deniedPkjsWithoutPrimaryLayer", "val switchOn = true") }),
         )

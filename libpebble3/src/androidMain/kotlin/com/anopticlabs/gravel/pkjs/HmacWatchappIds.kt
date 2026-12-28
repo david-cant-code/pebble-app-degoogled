@@ -35,8 +35,12 @@ class HmacWatchappIds(private val secret: () -> ByteArray) : WatchappIds {
  * This install's [WatchappIds]. Their secret is backed up with the app's files, as watchapps' saved data is, so a phone
  * restored from a backup gives each app the IDs that data holds.
  */
-fun installWatchappIds(context: Context): WatchappIds =
-    HmacWatchappIds(WatchappIdSecret(File(context.filesDir, WATCHAPP_ID_SECRET_FILE))::bytes)
+fun installWatchappIds(context: Context): WatchappIds {
+    val secret = WatchappIdSecret(File(context.filesDir, WATCHAPP_ID_SECRET_FILE))
+    return object : WatchappIds by HmacWatchappIds(secret::bytes) {
+        override val lasting: Boolean get() = secret.isStored()
+    }
+}
 
 internal const val WATCHAPP_ID_SECRET_FILE = "watchapp_id_secret"
 

@@ -708,6 +708,24 @@ install that replaces one keeps the setting without showing it, and a
 store listing that replaces one turns it off. The account and timeline
 tokens have no such switch.
 
+**IDs in saved data.** Some apps name their saved settings after the watch
+token, so a changed token would lose them. When a session starts, before
+the app's code is loaded, `SavedWatchappIds` goes through the names and
+texts in the app's localStorage and its settings page's, and replaces each
+of the app's watch tokens for a watch in the known-watch table or the
+connected one, its own or upstream's, with the one it gets now. Upstream's
+shared timeline token becomes the app's timeline token there. Timeline
+tokens Rebble gave apps are replaced the same way at launch, and deleted
+from the locker at a launch that finds no saved copy before a session
+starts (`Housekeeping`). While the secret is not stored, saved data is
+left as it is. Copies this does not reach include a token in another
+form (hashed, for example), on a server, in the app's storage on the
+watch or in what the WebView keeps for a settings page's site; one for a
+watch Gravel no longer lists; upstream's token for the developer of a
+listing that has since been replaced; upstream's account token; and an
+item an app named after its account token while that was empty (0.5.2,
+or signed out before it).
+
 ## PebbleKit exposure toggles
 
 Two `WatchConfig` booleans, `classicPebbleKitEnabled` (default off) and

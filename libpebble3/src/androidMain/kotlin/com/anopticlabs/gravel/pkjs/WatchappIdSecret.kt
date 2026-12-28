@@ -21,20 +21,30 @@ class WatchappIdSecret internal constructor(
     constructor(file: File) : this(file, SecureRandom()::nextBytes, File::readBytes)
 
     private var loaded: ByteArray? = null
+    private var stored = false
 
     // Two first calls racing would otherwise each make a secret, and IDs from both would be handed out.
     @Synchronized
     fun bytes(): ByteArray = loaded ?: load().also { loaded = it }
 
+    /** Whether a later process is sure to read the same secret. */
+    @Synchronized
+    fun isStored(): Boolean {
+        bytes()
+        return stored
+    }
+
     private fun load(): ByteArray {
         if (!file.exists()) return fresh().also(::store)
-        val stored = try {
+        val saved = try {
             read(file)
         } catch (e: IOException) {
             logger.e { "Could not read the watchapp ID secret (${e::class.simpleName})" }
             return fresh()
         }
-        return if (stored.size == SECRET_BYTES && stored.any { it != 0.toByte() }) stored else fresh().also(::store)
+        if (saved.size != SECRET_BYTES || saved.all { it == 0.toByte() }) return fresh().also(::store)
+        stored = true
+        return saved
     }
 
     private fun fresh() = ByteArray(SECRET_BYTES).also(fillRandom)
@@ -49,6 +59,7 @@ class WatchappIdSecret internal constructor(
             if (!staged.renameTo(file)) throw IOException("the new secret could not be moved into place")
             // The rename is on the disk once the directory is synced (Linux man-pages, fsync(2)).
             FileChannel.open(file.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) }
+            stored = true
         } catch (e: IOException) {
             logger.e { "Could not store the watchapp ID secret (${e::class.simpleName})" }
         }

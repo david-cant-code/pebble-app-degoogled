@@ -7,6 +7,9 @@ import kotlin.uuid.Uuid
  * watch ID is on): each is specific to one app UUID, and the watch ID also to one watch serial.
  */
 interface WatchappIds {
+    /** False while the IDs end with this process, because their secret is not stored. */
+    val lasting: Boolean get() = true
+
     fun watchId(app: Uuid, serial: String): String
 
     fun accountId(app: Uuid): String

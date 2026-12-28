@@ -118,6 +118,20 @@ class BackupRulesTest {
     }
 
     @Test
+    fun `the watchapp ID secret is backed up with the watchapps' saved data`() {
+        // The API 28 to 30 rules include both domains whole (tested above); the API 31 rules back up what they do not exclude.
+        val rules = parse(resFile("xml-v28", "full_backup_content.xml")).elementsNamed("exclude") +
+            parse(resFile("xml", "backup_rules.xml")).elementsNamed("exclude")
+        rules.forEach { exclude ->
+            val domain = exclude.getAttribute("domain")
+            val path = exclude.getAttribute("path")
+            assertTrue(domain != "sharedpref", "saved data is excluded: $path")
+            assertTrue(domain != "file" || (path != "." && !"watchapp_id_secret".startsWith(path)), "the secret is excluded: $path")
+            assertTrue(domain != "root" || path == "no_backup", "root/$path may hold either")
+        }
+    }
+
+    @Test
     fun `excludes carry only a domain and a path`() {
         // The platform's parser throws at a third attribute on an exclude (android16-release,
         // FullBackup.BackupScheme.validateInnerTagContents).

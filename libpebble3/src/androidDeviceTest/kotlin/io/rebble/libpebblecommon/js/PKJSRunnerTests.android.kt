@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.anopticlabs.gravel.pkjs.FakeWatchappIds
 import com.anopticlabs.gravel.pkjs.FixedNetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
+import com.anopticlabs.gravel.pkjs.SavedWatchappIds
 import com.anopticlabs.gravel.pkjs.WatchappIds
 import io.rebble.libpebblecommon.LibPebbleConfig
 import io.rebble.libpebblecommon.NotificationConfigFlow
@@ -58,10 +59,11 @@ fun createJsRunner(
         FakeTimelinePinRealDao(),
         FakeTimelineReminderRealDao(),
     )
+    val jsTokenUtil = JsTokenUtil(watchConfigFlow, watchappIds, watchappPermissions)
     return WebViewJsRunner(
         appContext = AppContext(context),
         libPebble = libPebble,
-        jsTokenUtil = JsTokenUtil(watchConfigFlow, watchappIds, watchappPermissions),
+        jsTokenUtil = jsTokenUtil,
         device = device,
         appInfo = appInfo,
         lockerEntry = lockerEntry,
@@ -74,6 +76,7 @@ fun createJsRunner(
         notificationConfigFlow = NotificationConfigFlow(configFlow),
         watchappPermissions = watchappPermissions,
         networkDenyEnforcement = networkDenyEnforcement,
+        savedWatchappIds = SavedWatchappIds(jsTokenUtil, { emptyList() }) { createJSSettings(AppContext(context), it) },
     )
 }
 

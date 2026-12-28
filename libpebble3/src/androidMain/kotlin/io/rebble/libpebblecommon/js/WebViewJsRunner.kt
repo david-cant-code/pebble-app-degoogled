@@ -33,6 +33,7 @@ import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.pkjs.DENY_HOST_PAGE_URL
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.PkjsRequestPlan
+import com.anopticlabs.gravel.pkjs.SavedWatchappIds
 import com.anopticlabs.gravel.pkjs.planPkjsRequest
 import com.anopticlabs.gravel.pkjs.shouldRunPkjs
 import com.anopticlabs.gravel.pkjs.toWebResourceResponse
@@ -90,6 +91,7 @@ class WebViewJsRunner(
     notificationConfigFlow: NotificationConfigFlow,
     private val watchappPermissions: WatchappPermissionResolver,
     private val networkDenyEnforcement: NetworkDenyEnforcement,
+    private val savedWatchappIds: SavedWatchappIds,
 ): JsRunner(appInfo, lockerEntry, jsPath, device, urlOpenRequests), LibPebbleKoinComponent {
     private val context = appContext.context
 
@@ -483,6 +485,9 @@ class WebViewJsRunner(
             logger.w { "Not loading ${appInfo.longName} (${appInfo.uuid}): Network is denied, the primary deny layer is not active and the switch is off or does not apply" }
             return
         }
+        // Gravel: before the app load, so the app's code finds its saved data under the IDs this session gives it.
+        val watchToken = withContext(Dispatchers.IO) { publicJsInterface.getWatchToken() }
+        savedWatchappIds.updateForSession(lockerEntry, appInfo.uuid, device.watchInfo.serial, watchToken)
         // Below the gate's return, so a session refused there installs no override
         // (WebViewJsRunnerStartOrderSentinelTest).
         applyNetworkProxy(networkAllowed)

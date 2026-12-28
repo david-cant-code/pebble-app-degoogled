@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class WatchappIdSecretTest {
     private val dir: File = Files.createTempDirectory("watchapp-id-secret-test").toFile()
@@ -25,11 +26,13 @@ class WatchappIdSecretTest {
 
     @Test
     fun theFirstUseStoresA32ByteSecret() {
-        val secret = WatchappIdSecret(file).bytes()
+        val new = WatchappIdSecret(file)
+        val secret = new.bytes()
 
         assertEquals(32, secret.size)
         assertContentEquals(secret, file.readBytes())
         assertEquals(listOf("secret"), dir.list()!!.toList())
+        assertTrue(new.isStored())
     }
 
     @Test
@@ -37,6 +40,7 @@ class WatchappIdSecretTest {
         val first = WatchappIdSecret(file).bytes()
 
         assertContentEquals(first, WatchappIdSecret(file).bytes())
+        assertTrue(WatchappIdSecret(file).isStored())
     }
 
     @Test
@@ -51,7 +55,9 @@ class WatchappIdSecretTest {
         listOf(ByteArray(0), ByteArray(31) { 1 }, ByteArray(33) { 1 }, ByteArray(32)).forEach { damaged ->
             file.writeBytes(damaged)
 
-            val secret = WatchappIdSecret(file).bytes()
+            val new = WatchappIdSecret(file)
+            assertTrue(new.isStored())
+            val secret = new.bytes()
 
             assertEquals(32, secret.size)
             assertFalse(secret.contentEquals(damaged), "kept a damaged file of ${damaged.size} bytes")
@@ -69,6 +75,7 @@ class WatchappIdSecretTest {
         assertEquals(32, used.size)
         assertFalse(used.contentEquals(good))
         assertContentEquals(used, unreadable.bytes())
+        assertFalse(unreadable.isStored())
         assertContentEquals(good, file.readBytes())
         assertContentEquals(good, WatchappIdSecret(file).bytes())
     }
@@ -84,6 +91,7 @@ class WatchappIdSecretTest {
         assertEquals(32, first.size)
         assertFalse(first.all { it == 0.toByte() })
         assertContentEquals(first, secret.bytes())
+        assertFalse(secret.isStored())
     }
 
     @Test
