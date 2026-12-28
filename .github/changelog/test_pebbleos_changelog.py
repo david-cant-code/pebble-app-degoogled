@@ -1,288 +1,111 @@
 import contextlib
-import copy
 import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
+from html.parser import HTMLParser
 from unittest import mock
 
 import pebbleos_changelog as pc
 
-TESTDATA = os.path.join(os.path.dirname(__file__), "testdata")
-REAL_PAGE = os.path.join(TESTDATA, "changelog-page-2026-09-26.json")
-REAL_CHUNKS = [os.path.join(TESTDATA, f"changelog-page-2026-12-10-chunk{n}.json") for n in (0, 1)]
-FRAME = {"table": "block", "id": "25efbb55-ea84-801d-a04b-fcf73c9346e1", "index": 19,
-         "spaceId": "00000000-0000-0000-0000-000000000000"}
+# Core's page as served on 2026-12-27, trimmed: notes and footer replaced, a script naming a version added.
+REAL_PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "testdata", "changelog-page-2026-12-27.html")
+# The list on the firmware-list branch on 2026-12-23, made from the previous changelog page.
+LIST_2026_12_23 = [
+    "4.48.1", "4.47.1", "4.44.3", "4.41.1", "4.38.4", "4.36.0", "4.33.2", "4.31.2", "4.30.0", "4.23.0", "4.19.2",
+    "4.19.1", "4.19.0", "4.17.0", "4.12.0", "4.11.0", "4.9.183", "4.9.178", "4.9.175", "4.9.171", "4.9.163",
+    "4.9.157", "4.9.153", "4.9.152", "4.9.135", "4.9.127", "4.9.125", "4.9.121", "4.9.111", "4.9.108", "4.9.100",
+    "4.9.91", "4.9.88", "4.9.83", "4.9.76", "4.9.63"]
 
 
-def _row(date, version, notes, nested=True):
-    value = {"type": "table_row", "properties": {"d": [[date]], "v": version, "n": [[notes]]}}
-    return {"value": {"value": value}} if nested else {"value": value}
+def _entry(version, label="", date="December 26, 2026", heading=None, notes="<p>notes</p>"):
+    heading = heading if heading is not None else f"PebbleOS<!-- --> <!-- -->{version}"
+    label = f"<span>{label}</span>" if label else ""
+    return (f'<article id="x"><aside><div><span></span><a href="#x">{date}</a>{label}</div></aside>'
+            f'<div><h2><a href="#x">{heading}</a></h2>{notes}</div></article>')
 
 
-def _page(rows, nested=True, second_table=(("x", [["PebbleOS v4.9.9-core59"]], "-"),), extra_tables=()):
-    blocks = {"page": {"value": {"value": {"type": "page", "content": ["t1", "t2"]}}}}
-    tables = [("t1", rows), ("t2", list(second_table))] + list(extra_tables)
-    for table_id, table_rows in tables:
-        ids = []
-        for i, row in enumerate(table_rows):
-            row_id = f"{table_id}-r{i}"
-            blocks[row_id] = _row(*row, nested=nested)
-            ids.append(row_id)
-        table = {"type": "table", "format": {"table_block_column_order": ["d", "v", "n"]}, "content": ids}
-        blocks[table_id] = {"value": {"value": table}} if nested else {"value": table}
-    return {"cursor": {"stack": []}, "recordMap": {"block": blocks}}
+def _page(entries):
+    return f"<!DOCTYPE html><html><body><main><h1>Release notes</h1>{''.join(entries)}</main></body></html>"
 
 
-def _load(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
-
-
-def _main_rows(count=20, start_minor=40):
-    return [(f"day {i}", [[f"PebbleOS v4.{start_minor - i}.0"]], "- notes") for i in range(count)]
-
-
-def _versions(count=20, start_minor=40):
+def _versions(count=pc.LIST_SIZE, start_minor=40):
     return [f"4.{start_minor - i}.0" for i in range(count)]
+
+
+def _entries(count=pc.LIST_SIZE, start_minor=40):
+    return [_entry(version) for version in _versions(count, start_minor)]
+
+
+def _read(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
 
 
 class ParseVersionsTest(unittest.TestCase):
     def test_reads_the_real_page(self):
-        with open(REAL_PAGE, encoding="utf-8") as f:
-            versions = pc.parse_versions(json.load(f))
-        self.assertEqual(len(versions), 32)
-        self.assertEqual(versions[:4], ["4.38.1", "4.36.0", "4.33.2", "4.31.2"])
-        self.assertIn("4.19.2", versions)
-        self.assertIn("4.9.153", versions)
-        self.assertNotIn("4.9.9", versions)
+        self.assertEqual(pc.parse_versions(_read(REAL_PAGE)), [
+            "4.48.4", "4.48.3", "4.48.2", "4.48.1", "4.48.0", "4.47.3", "4.47.2", "4.47.1", "4.47.0", "4.46.0",
+            "4.45.0", "4.44.4", "4.44.3", "4.44.2", "4.44.1", "4.44.0", "4.43.0", "4.42.0", "4.41.3", "4.41.2"])
 
-    def test_reads_the_real_page_from_its_two_chunks(self):
-        chunks = [_load(path) for path in REAL_CHUNKS]
-        versions = pc.parse_versions(pc.merge_chunks(chunks))
-        self.assertEqual(len(versions), 36)
-        self.assertEqual(versions[:3], ["4.48.1", "4.47.1", "4.44.3"])
-        self.assertNotIn("4.9.9", versions)
-        with self.assertRaisesRegex(pc.ParseError, "incomplete"):
-            pc.parse_versions(chunks[0])
+    def test_keeps_the_highest_versions_newest_first(self):
+        page = _page([_entry("4.9.100"), _entry("4.10.0")] + _entries())
+        self.assertEqual(pc.parse_versions(page), _versions())
+        self.assertEqual(pc.parse_versions(_page([_entry("4.9.100"), _entry("4.10.0")])), ["4.10.0", "4.9.100"])
 
-    def test_allows_whitespace_next_to_the_dots(self):
-        page = _page([("x", [["PebbleOS v4. 48.1"]], "-"), ("y", [["PebbleOS v4 .47 . 1/2"]], "-"),
-                      ("z", [["PebbleOS v4.\t46.\xa00"]], "-")])
-        self.assertEqual(pc.parse_versions(page), ["4.48.1", "4.47.2", "4.47.1", "4.46.0"])
+    def test_includes_a_version_shipped_as_part_of_a_later_one(self):
+        page = _page([_entry("4.48.2"), _entry("4.48.1", label="Shipped in<!-- --> <!-- -->4.48.2")])
+        self.assertEqual(pc.parse_versions(page), ["4.48.2", "4.48.1"])
 
-    def test_reads_version_cells_newest_first(self):
-        page = _page([
-            ("Sept 22", [["PebbleOS v4.38.1"]], "- fixes"),
-            ("Aug 24", [["PebbleOS v4.36.0"]], "- more"),
-            ("Jul 4", [["PebbleOS v4.19.1/2"]], "- small bugfixes"),
-        ])
-        self.assertEqual(pc.parse_versions(page), ["4.38.1", "4.36.0", "4.19.2", "4.19.1"])
-
-    def test_joins_formatted_segments_and_whitespace(self):
-        page = _page([("x", [["PebbleOS", [["b"]]], ["\nv4.9.152/153"], []], "-")])
-        self.assertEqual(pc.parse_versions(page), ["4.9.153", "4.9.152"])
-
-    def test_normalizes_leading_zeros(self):
-        page = _page([("x", [["PebbleOS v4.040.01"]], "-")])
-        self.assertEqual(pc.parse_versions(page), ["4.40.1"])
-
-    def test_refuses_a_version_part_above_nine_digits(self):
-        self.assertEqual(pc.parse_versions(_page([("x", [["PebbleOS v4.999999999.0"]], "-")])), ["4.999999999.0"])
-        for cell in ("PebbleOS v4.1000000000.0", "PebbleOS v4.1.0/1000000000"):
-            with self.subTest(cell=cell), self.assertRaisesRegex(pc.ParseError, "above"):
-                pc.parse_versions(_page([("x", [[cell]], "-")]))
-
-    def test_skips_build_suffixes_and_ignores_notes_that_mention_versions(self):
-        page = _page([
-            ("x", [["PebbleOS v4.9.71-stop0"]], "-"),
-            ("y", [["PebbleOS v4.30.0"]], "Fixes a crash seen on PebbleOS v4.37.0"),
-        ])
-        self.assertEqual(pc.parse_versions(page), ["4.30.0"])
-
-    def test_accepts_the_single_level_record_nesting(self):
-        page = _page([("x", [["PebbleOS v4.38.1"]], "-")], nested=False,
-                     second_table=[("y", [["PebbleOS v4.9.100"]], "-")])
-        self.assertEqual(pc.parse_versions(page), ["4.38.1", "4.9.100"])
-
-    def test_sorts_numerically(self):
-        page = _page([("x", [["PebbleOS v4.9.100"]], "-"), ("y", [["PebbleOS v4.10.0"]], "-")])
-        self.assertEqual(pc.parse_versions(page), ["4.10.0", "4.9.100"])
-
-    def test_refuses_a_response_without_blocks(self):
-        with self.assertRaises(pc.ParseError):
-            pc.parse_versions({"cursor": {}})
-
-    def test_refuses_an_incomplete_response_or_one_without_a_cursor(self):
-        page = _page([("x", [["PebbleOS v4.38.1"]], "-")])
-        for cursor in ({"stack": [[{"table": "block", "id": "t2", "index": 0}]]}, {}, {"stack": None},
-                       {"stack": [], "next": 1}, {"other": [[FRAME]]}):
-            with self.subTest(cursor=cursor):
-                page["cursor"] = cursor
-                with self.assertRaisesRegex(pc.ParseError, "incomplete"):
-                    pc.parse_versions(page)
-        del page["cursor"]
-        with self.assertRaisesRegex(pc.ParseError, "no cursor"):
+    def test_refuses_a_highest_version_marked_as_shipped_in_another(self):
+        page = _page([_entry("4.48.2"), _entry("4.49.0", label="Shipped in 4.49.1")])
+        with self.assertRaisesRegex(pc.ParseError, "highest version is marked"):
             pc.parse_versions(page)
 
-    def test_refuses_another_number_of_tables(self):
-        with self.assertRaisesRegex(pc.ParseError, "3 tables"):
-            pc.parse_versions(_page([("x", [["PebbleOS v4.38.1"]], "-")],
-                                    extra_tables=[("t3", [("y", [["PebbleOS v4.40.0"]], "beta")])]))
-        page = _page([("x", [["PebbleOS v4.38.1"]], "-")])
-        del page["recordMap"]["block"]["t2"]
-        with self.assertRaisesRegex(pc.ParseError, "1 tables"):
-            pc.parse_versions(page)
+    def test_ignores_versions_named_in_the_notes(self):
+        notes = "<h3>PebbleOS 4.51.0</h3><p>Fixes a crash seen on PebbleOS 4.50.0. Shipped in 4.52.0</p>"
+        self.assertEqual(pc.parse_versions(_page([_entry("4.48.2", notes=notes)])), ["4.48.2"])
 
-    def test_refuses_a_row_missing_from_the_response(self):
-        page = _page([("x", [["PebbleOS v4.38.1"]], "-"), ("y", [["PebbleOS v4.36.0"]], "-")])
-        page["recordMap"]["block"]["t1-r1"] = {"value": {"role": "none"}}
-        with self.assertRaisesRegex(pc.ParseError, "row 2 of table 1 is missing"):
-            pc.parse_versions(page)
-        del page["recordMap"]["block"]["t1-r1"]
-        with self.assertRaisesRegex(pc.ParseError, "missing"):
-            pc.parse_versions(page)
+    def test_joins_text_across_elements_and_whitespace(self):
+        page = _page([_entry("", heading="\n PebbleOS\n<b>4.48</b>.2 ", date="December\xa026,\n2026"),
+                      _entry("4.48.1", label=" Shipped\nin <b>4.48.2</b> ")])
+        self.assertEqual(pc.parse_versions(page), ["4.48.2", "4.48.1"])
 
-    def test_refuses_a_row_without_exactly_one_version_cell(self):
-        for cell in ("PebbleOS v4.40.0 (beta)", "PebbleOS 4.40.0", "PebbleOS v4.40", "PebbleOS v4.4 8.1",
-                     "PebbleOS v4.48.1 /2"):
-            with self.subTest(cell=cell), self.assertRaisesRegex(pc.ParseError, "0 version cells"):
-                pc.parse_versions(_page([("x", [[cell]], "-")]))
-        with self.assertRaisesRegex(pc.ParseError, "2 version cells"):
-            pc.parse_versions(_page([("x", [["PebbleOS v4.40.0"]], "PebbleOS v4.38.0")]))
+    def test_refuses_an_unexpected_heading(self):
+        for heading in ("PebbleOS 4.40.0 (beta)", "PebbleOS4.40.0", "PebbleOS 4.40", "PebbleOS 4.40.0.1", "4.40.0",
+                        "PebbleOS 4.040.0", "PebbleOS 4.40.0-core59", "PebbleOS 4.1000000000.0",
+                        "PebbleOS \u0664.40.0", ""):
+            with self.subTest(heading=heading), self.assertRaisesRegex(pc.ParseError, "entry 2 .* heading"):
+                pc.parse_versions(_page([_entry("4.48.2"), _entry("", heading=heading)]))
+        self.assertEqual(pc.parse_versions(_page([_entry("4.999999999.0")])), ["4.999999999.0"])
 
+    def test_refuses_an_unexpected_date_or_label(self):
+        cases = [{"label": "Beta"}, {"label": "Shipped in 4.48"}, {"label": "Shipped in 4.48.2 to testers"},
+                 {"date": "Coming soon"}, {"date": ""}]
+        for case in cases:
+            with self.subTest(case=case), self.assertRaisesRegex(pc.ParseError, "entry 2 .* date or label"):
+                pc.parse_versions(_page([_entry("4.48.2"), _entry("4.48.1", **case)]))
 
-class MergeChunksTest(unittest.TestCase):
-    def _split(self):
-        blocks = _page(_main_rows())["recordMap"]["block"]
-        rows = {k: v for k, v in blocks.items() if k.startswith("t1-")}
-        first = {"cursor": {"stack": [[FRAME]]}, "recordMap": {"block": dict(rows, page=blocks["page"])}}
-        second = {"cursor": {"stack": []}, "recordMap": {"block": {k: v for k, v in blocks.items() if k not in rows}}}
-        return blocks, first, second
+    def test_refuses_a_repeated_version(self):
+        with self.assertRaisesRegex(pc.ParseError, "entry 2 repeats a version"):
+            pc.parse_versions(_page([_entry("4.48.2"), _entry("4.48.2")]))
 
-    def test_merges_the_blocks_and_keeps_the_last_cursor(self):
-        blocks, first, second = self._split()
-        merged = pc.merge_chunks([first, second])
-        self.assertEqual(merged, {"cursor": {"stack": []}, "recordMap": {"block": blocks}})
-        self.assertEqual(pc.parse_versions(merged), _versions())
-        with self.assertRaisesRegex(pc.ParseError, "incomplete"):
-            pc.parse_versions(pc.merge_chunks([second, first]))
+    def test_refuses_an_entry_that_is_not_closed(self):
+        unclosed = _entry("4.48.1").replace("</article>", "")
+        for entries in ([_entry("4.48.2"), unclosed, _entry("4.48.0")], [_entry("4.48.2"), unclosed]):
+            with self.subTest(entries=len(entries)), self.assertRaisesRegex(pc.ParseError, "entry 2 is not closed"):
+                pc.parse_versions(_page(entries))
 
-    def test_refuses_a_block_that_differs_between_chunks(self):
-        _, first, second = self._split()
-        changed = copy.deepcopy(second)
-        changed["recordMap"]["block"]["page"]["value"]["value"]["content"] = ["t1"]
-        with self.assertRaisesRegex(pc.ParseError, "block in response 2 differs"):
-            pc.merge_chunks([first, changed])
-        first["recordMap"]["block"]["page"]["value"]["value"]["alive"] = 1
-        retyped = copy.deepcopy(second)
-        retyped["recordMap"]["block"]["page"]["value"]["value"]["alive"] = True
-        with self.assertRaisesRegex(pc.ParseError, "block in response 2 differs"):
-            pc.merge_chunks([first, retyped])
-
-    def test_merges_a_block_whose_keys_come_back_in_another_order(self):
-        _, first, second = self._split()
-        reordered = copy.deepcopy(second)
-        record = reordered["recordMap"]["block"]["page"]["value"]
-        record["value"] = dict(reversed(list(record["value"].items())))
-        self.assertEqual(pc.parse_versions(pc.merge_chunks([first, reordered])), _versions())
-
-    def test_refuses_a_chunk_without_blocks(self):
-        _, first, _ = self._split()
-        with self.assertRaisesRegex(pc.ParseError, "no recordMap.block in response 2"):
-            pc.merge_chunks([first, {"cursor": {"stack": []}}])
-
-
-class RequestTest(unittest.TestCase):
-    def setUp(self):
-        self.dir = tempfile.TemporaryDirectory()
-        self.body_path = os.path.join(self.dir.name, "body.json")
-        self.page_path = os.path.join(self.dir.name, "page.json")
-
-    def tearDown(self):
-        self.dir.cleanup()
-
-    def _request(self, chunk_number, after_path=None, cursor=None):
-        if cursor is not None:
-            with open(self.page_path, "w", encoding="utf-8") as f:
-                json.dump({"cursor": cursor, "recordMap": {"block": {}}}, f)
-            after_path = self.page_path
-        printed = io.StringIO()
-        with contextlib.redirect_stdout(printed), contextlib.redirect_stderr(printed):
-            code = pc.run_request(chunk_number, after_path, self.body_path)
-        self.assertEqual(printed.getvalue(), "")
-        body = _load(self.body_path) if os.path.exists(self.body_path) else None
-        if body is not None:
-            os.remove(self.body_path)
-        return code, body
-
-    def test_the_first_request_asks_for_chunk_0(self):
-        self.assertEqual(self._request(0), (0, {
-            "pageId": "25efbb55-ea84-801d-a04b-fcf73c9346e1", "limit": 100, "cursor": {"stack": []},
-            "chunkNumber": 0, "verticalColumns": False}))
-
-    def test_a_later_request_carries_the_previous_cursor(self):
-        code, body = self._request(1, REAL_CHUNKS[0])
-        self.assertEqual(code, 0)
-        self.assertEqual(body, pc.request_body(1, _load(REAL_CHUNKS[0])["cursor"]))
-        self.assertEqual(body["cursor"], {"stack": [[FRAME]]})
-        self.assertEqual(self._request(pc.MAX_CHUNKS - 1, REAL_CHUNKS[0])[1]["chunkNumber"], pc.MAX_CHUNKS - 1)
-
-    def test_no_request_after_the_last_chunk_or_from_the_cap_on(self):
-        self.assertEqual(self._request(2, REAL_CHUNKS[1]), (0, None))
-        self.assertEqual(self._request(pc.MAX_CHUNKS, REAL_CHUNKS[0]), (0, None))
-
-    def test_accepts_cursors_within_the_bounds(self):
-        frames = [dict(FRAME, index=pc.MAX_CURSOR_INDEX)] * (pc.MAX_CURSOR_FRAMES - 1)
-        no_space = {k: v for k, v in FRAME.items() if k != "spaceId"}
-        for cursor in ({"stack": [frames, [no_space]]}, {"stack": [[dict(FRAME, index=0)]]}):
-            with self.subTest(cursor=cursor):
-                self.assertEqual(self._request(1, cursor=cursor)[1]["cursor"], cursor)
-
-    def test_refuses_an_unexpected_cursor(self):
-        cursors = [
-            {},
-            {"stack": [[FRAME]], "next": 1},
-            {"stack": "x"},
-            {"stack": [FRAME]},
-            {"stack": [[]]},
-            {"stack": [[FRAME]] * (pc.MAX_CURSOR_FRAMES + 1)},
-            {"stack": [[dict(FRAME, table="collection")]]},
-            {"stack": [[dict(FRAME, id="25efbb55-ea84-801d-a04b-fcf73c9346e1/x")]]},
-            {"stack": [[dict(FRAME, id="25EFBB55-EA84-801D-A04B-FCF73C9346E1")]]},
-            {"stack": [[dict(FRAME, id=None)]]},
-            {"stack": [[dict(FRAME, index=True)]]},
-            {"stack": [[dict(FRAME, index="19")]]},
-            {"stack": [[dict(FRAME, index=-1)]]},
-            {"stack": [[dict(FRAME, index=pc.MAX_CURSOR_INDEX + 1)]]},
-            {"stack": [[dict(FRAME, spaceId="space")]]},
-            {"stack": [[dict(FRAME, chunk=2)]]},
-            {"stack": [[{k: v for k, v in FRAME.items() if k != "index"}]]},
-        ]
-        for cursor in cursors:
-            with self.subTest(cursor=cursor):
-                self.assertEqual(self._request(1, cursor=cursor), (1, None))
-                with self.assertRaises(pc.ParseError):
-                    pc.next_cursor({"cursor": cursor})
-        for text in ("<html>challenge</html>", "[" * 100000 + "]" * 100000, "[]"):
-            with self.subTest(page=text[:10]):
-                with open(self.page_path, "w", encoding="utf-8") as f:
-                    f.write(text)
-                self.assertEqual(self._request(1, self.page_path), (1, None))
-        self.assertEqual(self._request(1, os.path.join(self.dir.name, "missing.json")), (1, None))
-
-    def test_refuses_a_response_over_the_limit_or_not_in_utf8(self):
-        size = os.path.getsize(REAL_CHUNKS[0])
-        for limit, expected in ((size - 1, 1), (size, 0)):
-            with self.subTest(limit=limit), mock.patch.object(pc, "MAX_RESPONSE_BYTES", limit):
-                self.assertEqual(self._request(1, REAL_CHUNKS[0])[0], expected)
-        with open(self.page_path, "wb") as f:
-            f.write(b'{"cursor": {"stack": []}, "x": "\xff"}')
-        self.assertEqual(self._request(1, self.page_path), (1, None))
+    def test_a_heading_in_many_pieces_takes_linear_time(self):
+        started = time.process_time()
+        with self.assertRaisesRegex(pc.ParseError, "entry 1 has an unexpected heading"):
+            pc.parse_versions(_page([_entry("", heading="<" * 2_000_000)]))
+        self.assertLess(time.process_time() - started, 12)
 
 
 class CheckListedTest(unittest.TestCase):
@@ -320,29 +143,33 @@ class CheckListedTest(unittest.TestCase):
             with self.subTest(listed=listed), self.assertRaises(pc.ParseError):
                 pc.check_listed(listed)
 
+    def test_the_source_is_the_one_the_app_accepts(self):
+        self.assertEqual(pc.SOURCE, "https://ndocs.repebble.com/pebbleos-changelog")
+
 
 class RunTest(unittest.TestCase):
     NOW = "2026-09-27T09:22:00Z"
+    RECENT = "2026-09-26T09:22:00Z"
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
-        self.page_path = os.path.join(self.dir.name, "page.json")
+        self.page_path = os.path.join(self.dir.name, "page.html")
         self.list_path = os.path.join(self.dir.name, "list.json")
 
     def tearDown(self):
         self.dir.cleanup()
 
     def _write_page(self, page):
-        with open(self.page_path, "w", encoding="utf-8") as f:
-            json.dump(page, f)
+        with open(self.page_path, "wb") as f:
+            f.write(page if isinstance(page, bytes) else page.encode("utf-8"))
 
     def _write_list(self, checked_at, versions=("4.38.1",)):
         with open(self.list_path, "w", encoding="utf-8") as f:
             json.dump({"schema": 1, "source": pc.SOURCE, "checkedAt": checked_at, "versions": list(versions)}, f)
 
-    def _update(self, status="200", pages=None):
+    def _update(self, status="200", curl_exit=0, page_path=None):
         out = io.StringIO()
-        code = pc.run_update(pages or [self.page_path], status, self.list_path, self.NOW, out=out)
+        code = pc.run_update(page_path or self.page_path, curl_exit, status, self.list_path, self.NOW, out=out)
         return code, out.getvalue()
 
     def _publish(self, listed, raw=None):
@@ -351,172 +178,139 @@ class RunTest(unittest.TestCase):
         return code, out.getvalue()
 
     def _list(self):
-        with open(self.list_path, encoding="utf-8") as f:
-            return json.load(f)
+        return json.loads(_read(self.list_path))
 
     def test_first_update_writes_the_list(self):
-        self._write_page(_page(_main_rows()))
-        code, _ = self._update()
-        self.assertEqual(code, 0)
+        self._write_page(_page(_entries()))
+        self.assertEqual(self._update(), (0, "20 versions, newest 4.40.0\n"))
         self.assertEqual(self._list(), {"schema": 1, "source": pc.SOURCE, "checkedAt": self.NOW,
                                         "versions": _versions()})
 
-    def test_update_reads_the_real_page_from_its_two_chunks(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=("4.47.1",))
-        code, out = self._update(pages=REAL_CHUNKS)
-        self.assertEqual(code, 0)
-        self.assertEqual(out, "36 versions, newest 4.48.1\n")
-        self.assertEqual(self._list()["versions"][:2], ["4.48.1", "4.47.1"])
+    def test_the_real_page_replaces_the_list_from_the_previous_page(self):
+        self._write_list(self.RECENT, versions=LIST_2026_12_23)
+        self.assertEqual(self._update(page_path=REAL_PAGE), (0, "20 versions, newest 4.48.4\n"))
+        listed = self._list()
+        self._write_list(self.RECENT, versions=LIST_2026_12_23)
+        self.assertEqual(self._publish(listed), (0, ""))
+        self.assertEqual(self._list(), listed)
 
-    def test_update_refuses_a_page_whose_last_chunk_has_a_cursor(self):
-        self._write_list("2026-09-26T09:22:00Z")
-        code, out = self._update(pages=REAL_CHUNKS[:1])
-        self.assertEqual(code, 0)
-        self.assertIn("::warning::Changelog list not updated (the response has no cursor or is incomplete)", out)
-        self.assertEqual(self._list()["versions"], ["4.38.1"])
-
-    def test_update_with_a_new_version_writes_the_list(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=_versions(start_minor=39))
-        self._write_page(_page(_main_rows(count=21)))
+    def test_a_new_version_pushes_the_lowest_one_off_the_list(self):
+        self._write_list(self.RECENT, versions=_versions(start_minor=39))
+        self._write_page(_page(_entries(count=pc.LIST_SIZE + 5)))
         code, out = self._update()
         self.assertEqual(code, 0)
         self.assertNotIn("::warning::", out)
-        self.assertEqual(self._list()["versions"], _versions(count=21))
-        self.assertEqual(self._list()["checkedAt"], self.NOW)
+        self.assertEqual(self._list()["versions"], _versions())
 
     def test_unchanged_page_updates_the_timestamp(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=_versions())
-        self._write_page(_page(_main_rows()))
+        self._write_list(self.RECENT, versions=_versions())
+        self._write_page(_page(_entries()))
         code, _ = self._update()
         self.assertEqual(code, 0)
         self.assertEqual(self._list()["versions"], _versions())
         self.assertEqual(self._list()["checkedAt"], self.NOW)
 
     def test_up_to_two_removed_versions_are_published_with_a_warning(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=["4.42.0", "4.41.0"] + _versions())
-        self._write_page(_page(_main_rows()))
+        self._write_list(self.RECENT, versions=["4.42.0", "4.41.0"] + _versions(count=18))
+        self._write_page(_page(_entries()))
         code, out = self._update()
         self.assertEqual(code, 0)
         self.assertIn("::warning::No longer on the changelog: 4.42.0, 4.41.0", out)
         self.assertEqual(self._list()["versions"], _versions())
 
-    def test_more_than_two_removed_versions_are_a_failure(self):
-        before = ["4.43.0", "4.42.0", "4.41.0"] + _versions()
-        self._write_list("2026-09-26T09:22:00Z", versions=before)
-        self._write_page(_page(_main_rows()))
+    def test_more_than_two_removed_versions_fail_the_run(self):
+        before = ["4.42.0", "4.41.0", "4.39.1"] + _versions(count=17)
+        self._write_list(self.RECENT, versions=before)
+        self._write_page(_page(_entries()))
         code, out = self._update()
-        self.assertEqual(code, 0)
-        self.assertIn("3 listed versions are gone", out)
+        self.assertEqual(code, 1)
+        self.assertIn("::error::Changelog list not updated (3 listed versions are gone from the page", out)
         self.assertEqual(self._list()["versions"], before)
 
-    def test_failure_within_36_hours_warns_and_keeps_the_list(self):
-        self._write_list("2026-09-26T09:22:00Z")
-        code, out = self._update(status="403")
-        self.assertEqual(code, 0)
-        self.assertIn("::warning::", out)
-        self.assertEqual(self._list()["checkedAt"], "2026-09-26T09:22:00Z")
-
-    def test_failure_at_exactly_36_hours_still_warns(self):
-        self._write_list("2026-09-25T21:22:00Z")
-        code, _ = self._update(status="403")
-        self.assertEqual(code, 0)
-
-    def test_failure_after_36_hours_fails_the_run(self):
-        self._write_list("2026-09-25T21:21:59Z")
-        code, out = self._update(status="403")
+    def test_too_few_versions_fail_the_run(self):
+        self._write_list(self.RECENT, versions=_versions())
+        self._write_page(_page(_entries(count=pc.LIST_SIZE - 1)))
+        code, out = self._update()
         self.assertEqual(code, 1)
-        self.assertIn("::error::", out)
-        self.assertEqual(self._list()["checkedAt"], "2026-09-25T21:21:59Z")
+        self.assertIn("19 versions, expected 20", out)
+        self.assertEqual(self._list()["checkedAt"], self.RECENT)
 
-    def test_a_non_200_status_is_a_failure_even_with_a_page(self):
-        self._write_list("2026-09-26T09:22:00Z")
-        self._write_page(_page(_main_rows()))
-        code, out = self._update(status="500")
-        self.assertEqual(code, 0)
-        self.assertIn("HTTP 500", out)
-        self.assertEqual(self._list()["versions"], ["4.38.1"])
+    def test_a_network_failure_or_a_server_error_only_warns_for_36_hours(self):
+        network = [(dict(curl_exit=n, status=status), f"curl exit {n}")
+                   for n in (6, 7, 16, 18, 28, 35, 52, 55, 56, 92) for status in ("000", "200")]
+        server = [(dict(status=status), f"HTTP {status}") for status in ("500", "503", "520")]
+        for fetch, reason in network + server:
+            for checked_at, code, kind in ((self.RECENT, 0, "warning"), ("2026-09-25T21:22:00Z", 0, "warning"),
+                                           ("2026-09-25T21:21:59Z", 1, "error")):
+                with self.subTest(fetch=fetch, checked_at=checked_at):
+                    self._write_list(checked_at)
+                    self._write_page(_page(_entries()))
+                    self.assertEqual(self._update(**fetch), (
+                        code, f"::{kind}::Changelog list not updated ({reason}); last updated {checked_at}\n"))
+                    self.assertEqual(self._list()["checkedAt"], checked_at)
+
+    def test_any_other_status_or_curl_failure_fails_the_run_at_once(self):
+        statuses = [(dict(status=status), f"HTTP {status}") for status in ("301", "403", "404", "405", "204")]
+        # A write error, a certificate that does not verify, a bad encoding and a page over --max-filesize.
+        exits = [(dict(curl_exit=n), f"curl exit {n}") for n in (23, 60, 61, 63)]
+        for fetch, reason in statuses + exits:
+            with self.subTest(fetch=fetch):
+                self._write_list(self.RECENT)
+                self._write_page(_page(_entries()))
+                self.assertEqual(self._update(**fetch), (
+                    1, f"::error::Changelog list not updated ({reason}); last updated {self.RECENT}\n"))
+                self.assertEqual(self._list()["versions"], ["4.38.1"])
 
     def test_failure_with_no_list_fails_the_run(self):
-        code, _ = self._update(status="000")
+        code, out = self._update(curl_exit=28, status="000")
         self.assertEqual(code, 1)
+        self.assertIn("last updated never", out)
         self.assertFalse(os.path.exists(self.list_path))
 
-    def test_too_few_versions_is_a_failure(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=_versions(count=19, start_minor=36))
-        self._write_page(_page(_main_rows(count=19, start_minor=36)))
-        code, out = self._update()
-        self.assertEqual(code, 0)
-        self.assertIn("only 19 versions", out)
-
-    def test_bad_input_is_a_failure_not_a_crash(self):
+    def test_an_unreadable_page_fails_the_run_without_quoting_it(self):
+        injected = "injected\n::error::injected"
         pages = {
-            "html": "<html>challenge</html>",
-            "shape": json.dumps(self._formatless_page()),
-            "block list": json.dumps({"cursor": {"stack": []}, "recordMap": {"block": []}}),
-            "nesting": "[" * 100000 + "]" * 100000,
+            "challenge": f"<html><title>{injected}</title></html>",
+            "heading": _page([_entry("", heading=injected)] + _entries()),
+            "label": _page([_entry("4.41.0", label=injected)] + _entries()),
+            "marked section": f"<![{injected}[x]]>",
+            "not UTF-8": _page([_entry("4.41.0", notes="injected ?")] + _entries()).encode().replace(b"?", b"\xff"),
+            "empty": "",
         }
-        for name, text in pages.items():
+        for name, page in pages.items():
             with self.subTest(page=name):
-                self._write_list("2026-09-26T09:22:00Z")
-                with open(self.page_path, "w", encoding="utf-8") as f:
-                    f.write(text)
-                code, out = self._update()
-                self.assertEqual(code, 0)
-                self.assertIn("::warning::", out)
-        os.remove(self.page_path)
-        for pages in ([self.page_path], [REAL_CHUNKS[0], self.page_path]):
-            with self.subTest(pages=pages):
-                code, out = self._update(pages=pages)
-                self.assertEqual(code, 0)
-                self.assertIn("::warning::", out)
+                self._write_list(self.RECENT)
+                self._write_page(page)
+                self._assert_refused_without_quoting()
+        self._write_page(_page(_entries()))
+        parser_error = mock.patch.object(HTMLParser, "feed", side_effect=AssertionError(injected))
+        with self.subTest(page="parser error"), parser_error:
+            self._assert_refused_without_quoting()
+        with self.subTest(page="missing"):
+            os.remove(self.page_path)
+            self._assert_refused_without_quoting()
 
-    @staticmethod
-    def _formatless_page():
-        page = _page(_main_rows())
-        page["recordMap"]["block"]["t1"]["value"]["value"]["format"] = None
-        return page
+    def _assert_refused_without_quoting(self):
+        code, out = self._update()
+        self.assertEqual(code, 1)
+        self.assertTrue(out.startswith("::error::Changelog list not updated ("), out)
+        self.assertEqual(out.count("\n"), 1)
+        self.assertNotIn("injected", out)
+        self.assertNotIn("0xff", out)
+        self.assertEqual(self._list()["versions"], ["4.38.1"])
 
-    def test_update_refuses_a_response_over_the_limit(self):
-        self._write_list("2026-09-26T09:22:00Z")
-        self._write_page(_page(_main_rows()))
-        size = os.path.getsize(self.page_path)
-        for limit, expected in ((size - 1, ["4.38.1"]), (size, _versions())):
-            with self.subTest(limit=limit), mock.patch.object(pc, "MAX_RESPONSE_BYTES", limit):
+    def test_update_refuses_a_page_over_the_limit(self):
+        page = _page(_entries())
+        for limit, expected in ((len(page) - 1, (1, ["4.38.1"])), (len(page), (0, _versions()))):
+            with self.subTest(limit=limit), mock.patch.object(pc, "MAX_PAGE_BYTES", limit):
+                self._write_list(self.RECENT)
+                self._write_page(page)
                 code, _ = self._update()
-                self.assertEqual(code, 0)
-                self.assertEqual(self._list()["versions"], expected)
-
-    def test_page_text_does_not_reach_the_log(self):
-        text = "x\n::error::injected"
-        page = _page(_main_rows())
-        page["recordMap"]["block"]["t1"]["value"]["value"]["content"].append(text)
-        first = {"cursor": {"stack": [[FRAME]]}, "recordMap": {"block": {"page": {"value": {"value": {}}}}}}
-        differing = _page(_main_rows())
-        differing["recordMap"]["block"]["page"]["value"]["value"]["content"] = [text]
-        cases = {
-            "row": [page],
-            "differing block": [first, differing],
-            "no blocks": [first, {"cursor": {"stack": []}, "note": text}],
-            "not UTF-8": b'{"x": "\xff injected"}',
-        }
-        for name, chunks in cases.items():
-            with self.subTest(case=name):
-                self._write_list("2026-09-26T09:22:00Z")
-                paths = []
-                for number, chunk in enumerate(chunks if isinstance(chunks, list) else [chunks]):
-                    path = os.path.join(self.dir.name, f"page-{number}.json")
-                    with open(path, "wb") as f:
-                        f.write(chunk if isinstance(chunk, bytes) else json.dumps(chunk).encode("utf-8"))
-                    paths.append(path)
-                code, out = self._update(pages=paths)
-                self.assertEqual(code, 0)
-                self.assertEqual(out.count("\n"), 1)
-                self.assertNotIn("injected", out)
-                self.assertNotIn("0xff", out)
+                self.assertEqual((code, self._list()["versions"]), expected)
 
     def test_publish_writes_a_checked_list(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=_versions(start_minor=39))
-        listed = {"schema": 1, "source": pc.SOURCE, "checkedAt": self.NOW, "versions": _versions(count=21)}
+        self._write_list(self.RECENT, versions=_versions(start_minor=39))
+        listed = {"schema": 1, "source": pc.SOURCE, "checkedAt": self.NOW, "versions": _versions()}
         code, _ = self._publish(listed)
         self.assertEqual(code, 0)
         self.assertEqual(self._list(), listed)
@@ -524,38 +318,30 @@ class RunTest(unittest.TestCase):
     def test_publish_refuses_a_list_that_fails_the_checks(self):
         def listed(**changes):
             return dict({"schema": 1, "source": pc.SOURCE, "checkedAt": self.NOW, "versions": _versions()}, **changes)
-        before = ["4.43.0", "4.42.0", "4.41.0"] + _versions()
+        before = ["4.43.0", "4.42.0", "4.41.0"] + _versions(count=17)
         cases = [
             ("removals", before, listed(), None),
             ("shape", _versions(), listed(source="https://example.com"), None),
-            ("too few", _versions(count=19), listed(versions=_versions(count=19)), None),
+            ("too few", _versions(), listed(versions=_versions(count=19)), None),
+            ("too many", _versions(), listed(versions=_versions(count=21)), None),
             ("future", _versions(), listed(checkedAt="2026-09-27T09:33:00Z"), None),
             ("not json", _versions(), None, "{"),
             ("nesting", _versions(), None, "[" * 100000 + "]" * 100000),
         ]
         for name, previous, new, raw in cases:
             with self.subTest(case=name):
-                self._write_list("2026-09-26T09:22:00Z", versions=previous)
+                self._write_list(self.RECENT, versions=previous)
                 code, out = self._publish(new, raw)
                 self.assertEqual(code, 1)
                 self.assertIn("::error::", out)
                 self.assertEqual(self._list()["versions"], previous)
-
-    def test_a_list_over_the_apps_limit_keeps_the_previous_one(self):
-        self._write_list("2026-09-26T09:22:00Z", versions=_versions())
-        patches = "/".join(str(n) for n in range(1, 4500))
-        self._write_page(_page(_main_rows() + [("x", [[f"PebbleOS v4.0.0/{patches}"]], "-")]))
-        code, out = self._update()
-        self.assertEqual(code, 0)
-        self.assertIn("::warning::", out)
-        self.assertEqual(self._list()["versions"], _versions())
 
     def test_publish_refuses_a_list_over_the_apps_limit(self):
         listed = {"schema": 1, "source": pc.SOURCE, "checkedAt": self.NOW, "versions": _versions()}
         size = len((json.dumps(listed, indent=2) + "\n").encode("utf-8"))
         for limit, expected in ((size - 1, 1), (size, 0)):
             with self.subTest(limit=limit), mock.patch.object(pc, "MAX_LIST_BYTES", limit):
-                self._write_list("2026-09-26T09:22:00Z", versions=_versions(start_minor=39))
+                self._write_list(self.RECENT, versions=_versions(start_minor=39))
                 code, _ = self._publish(listed)
                 self.assertEqual(code, expected)
         self.assertEqual(os.path.getsize(self.list_path), size)
@@ -572,132 +358,87 @@ class RunTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
-    def _main(self, *args):
-        with mock.patch.object(sys, "argv", ["pebbleos_changelog.py", *args]):
-            return pc.main()
-
-    def test_request_and_update_read_the_chunks_in_order(self):
+    def test_publish_reads_the_list_from_stdin_and_writes_it(self):
+        now = "2026-09-27T09:22:00Z"
+        listed = {"schema": 1, "source": pc.SOURCE, "checkedAt": now, "versions": _versions()}
         with tempfile.TemporaryDirectory() as tmp:
-            body0, body1, body2 = (os.path.join(tmp, f"body-{n}.json") for n in range(3))
             list_path = os.path.join(tmp, "list.json")
-            self.assertEqual(self._main("request", "--chunk", "0", "--out", body0), 0)
-            self.assertEqual(_load(body0)["chunkNumber"], 0)
-            self.assertEqual(self._main("request", "--chunk", "1", "--after", REAL_CHUNKS[0], "--out", body1), 0)
-            self.assertEqual(_load(body1)["chunkNumber"], 1)
-            self.assertEqual(self._main("request", "--chunk", "2", "--after", REAL_CHUNKS[1], "--out", body2), 0)
-            self.assertFalse(os.path.exists(body2))
-            printed = io.StringIO()
-            with contextlib.redirect_stdout(printed):
-                code = self._main("update", "--page", REAL_CHUNKS[0], "--page", REAL_CHUNKS[1], "--status", "200",
-                                  "--list", list_path, "--now", "2026-12-10T21:22:00Z")
-            self.assertEqual(code, 0)
-            self.assertEqual(printed.getvalue(), "36 versions, newest 4.48.1\n")
-            self.assertEqual(_load(list_path)["versions"][0], "4.48.1")
-
-    def test_request_needs_after_for_every_chunk_but_the_first(self):
-        after = "--after names the response before every chunk but chunk 0"
-        cases = ((("--chunk", "1"), after), (("--chunk", "0", "--after", REAL_CHUNKS[0]), after),
-                 (("--chunk", "-1", "--after", "x"), "--chunk is 0 or more"))
-        for args, message in cases:
-            printed = io.StringIO()
-            with self.subTest(args=args), contextlib.redirect_stderr(printed), self.assertRaises(SystemExit):
-                self._main("request", *args, "--out", os.devnull)
-            self.assertIn(message, printed.getvalue())
+            for text, code in (("{}", 1), (json.dumps(listed), 0)):
+                result = subprocess.run([sys.executable, pc.__file__, "publish", "--list", list_path, "--now", now],
+                                        input=text, capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertEqual(os.path.exists(list_path), code == 0)
+            self.assertEqual(json.loads(_read(list_path)), listed)
 
 
 class FetchScriptTest(unittest.TestCase):
-    """Runs fetch_and_update.sh with a fake curl that answers each request from a plan."""
+    """Runs fetch_and_update.sh with a fake curl."""
 
     SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fetch_and_update.sh")
     FAKE_CURL = f"""#!{sys.executable}
 import json, os, shutil, sys
 args = sys.argv[1:]
-try:
-    body = open(args[args.index("--data-binary") + 1][1:], encoding="utf-8").read()
-except OSError:
-    sys.exit(26)
-log = os.environ["FAKE_CURL_LOG"]
-with open(log, "a", encoding="utf-8") as f:
-    f.write(json.dumps({{"argv": args, "body": json.loads(body)}}) + "\\n")
-with open(log, encoding="utf-8") as f:
-    calls = len(f.readlines())
-with open(os.environ["FAKE_CURL_PLAN"], encoding="utf-8") as f:
-    plan = json.load(f)
-step = plan[min(calls, len(plan)) - 1]
-if "page" in step:
-    shutil.copy(step["page"], args[args.index("-o") + 1])
-sys.stderr.write(step.get("stderr", ""))
-sys.stdout.write(step.get("status", "200"))
-sys.exit(step.get("exit", 0))
+with open(os.environ["FAKE_CURL_LOG"], "a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\\n")
+answer = json.loads(os.environ["FAKE_CURL_ANSWER"])
+if "page" in answer:
+    shutil.copy(answer["page"], args[args.index("-o") + 1])
+sys.stderr.write(answer.get("stderr", ""))
+sys.stdout.write(answer.get("status", "200"))
+sys.exit(answer.get("exit", 0))
 """
 
     def setUp(self):
         self.dir = tempfile.TemporaryDirectory()
         self.list_path = os.path.join(self.dir.name, "list.json")
-        self.versions = pc.parse_versions(pc.merge_chunks([_load(path) for path in REAL_CHUNKS]))
+        self.log_path = os.path.join(self.dir.name, "calls.log")
         checked_at = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime(pc.TIMESTAMP_FORMAT)
         with open(self.list_path, "w", encoding="utf-8") as f:
-            json.dump({"schema": 1, "source": pc.SOURCE, "checkedAt": checked_at, "versions": self.versions[1:]}, f)
+            json.dump({"schema": 1, "source": pc.SOURCE, "checkedAt": checked_at, "versions": LIST_2026_12_23}, f)
         bin_dir = os.path.join(self.dir.name, "bin")
         os.mkdir(bin_dir)
         with open(os.path.join(bin_dir, "curl"), "w", encoding="utf-8") as f:
             f.write(self.FAKE_CURL)
         os.chmod(os.path.join(bin_dir, "curl"), 0o755)
-        self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"],
-                        FAKE_CURL_PLAN=os.path.join(self.dir.name, "plan.json"),
-                        FAKE_CURL_LOG=os.path.join(self.dir.name, "calls.log"))
+        self.env = dict(os.environ, PATH=bin_dir + os.pathsep + os.environ["PATH"], FAKE_CURL_LOG=self.log_path)
 
     def tearDown(self):
         self.dir.cleanup()
 
-    def _run(self, plan):
-        with open(self.env["FAKE_CURL_PLAN"], "w", encoding="utf-8") as f:
-            json.dump(plan, f)
+    def _run(self, **answer):
         work = tempfile.mkdtemp(dir=self.dir.name)
-        result = subprocess.run(["bash", self.SCRIPT, self.list_path], cwd=work, env=self.env,
+        result = subprocess.run(["bash", self.SCRIPT, self.list_path], cwd=work,
+                                env=dict(self.env, FAKE_CURL_ANSWER=json.dumps(answer)),
                                 capture_output=True, text=True, timeout=60)
-        with open(self.env["FAKE_CURL_LOG"], encoding="utf-8") as f:
-            calls = [json.loads(line) for line in f]
-        os.remove(self.env["FAKE_CURL_LOG"])
-        return result.returncode, result.stdout + result.stderr, calls
+        return result.returncode, result.stdout + result.stderr
 
-    def test_fetches_every_chunk_and_updates_the_list(self):
-        code, out, calls = self._run([{"page": REAL_CHUNKS[0]}, {"page": REAL_CHUNKS[1]}])
-        self.assertEqual(code, 0, out)
-        self.assertEqual(out, "36 versions, newest 4.48.1\n")
-        self.assertEqual(calls[0]["argv"], [
-            "-s", "--compressed", "--max-time", "60", "--max-filesize", "5M", "-o", "page-0.json",
-            "-w", "%{http_code}", "-A", "Gravel-changelog-list (+https://github.com/david-cant-code/pebble-app-degoogled)",
-            "-H", "content-type: application/json", "-X", "POST", "https://ndocs.repebble.com/api/v3/loadPageChunk",
-            "--data-binary", "@body-0.json"])
+    def test_fetches_the_page_once_and_updates_the_list(self):
+        self.assertEqual(self._run(page=REAL_PAGE), (0, "20 versions, newest 4.48.4\n"))
+        self.assertEqual([json.loads(line) for line in _read(self.log_path).splitlines()], [[
+            "-s", "--compressed", "--max-time", "60", "--max-filesize", "5M", "-o", "page.html", "-w", "%{http_code}",
+            "-A", "Gravel-changelog-list (+https://github.com/david-cant-code/pebble-app-degoogled)",
+            "https://repebble.com/changelog/pebbleos"]])
         # curl reads 5M as 5 * 1024 * 1024 bytes (tag curl-8_18_0, src/tool_getparam.c, GetSizeParameter).
-        self.assertEqual(pc.MAX_RESPONSE_BYTES, 5 * 1024 * 1024)
-        self.assertEqual([call["body"] for call in calls], [pc.request_body(0, {"stack": []}),
-                                  pc.request_body(1, _load(REAL_CHUNKS[0])["cursor"])])
-        self.assertEqual(_load(self.list_path)["versions"], self.versions)
+        self.assertEqual(pc.MAX_PAGE_BYTES, 5 * 1024 * 1024)
+        self.assertEqual(json.loads(_read(self.list_path))["versions"][0], "4.48.4")
 
-    def test_keeps_the_list_when_the_fetch_stops_early(self):
-        bad_cursor = os.path.join(self.dir.name, "bad-cursor.json")
-        chunk = _load(REAL_CHUNKS[0])
-        chunk["cursor"]["stack"][0][0]["id"] = "not-a-uuid"
-        with open(bad_cursor, "w", encoding="utf-8") as f:
-            json.dump(chunk, f)
+    def test_keeps_the_list_when_the_fetch_fails(self):
         cases = [
-            ("HTTP 500", [{"page": REAL_CHUNKS[0]}, {"page": REAL_CHUNKS[0], "status": "500"}], 2),
-            ("incomplete", [{"page": bad_cursor}], 1),
-            ("incomplete", [{"page": REAL_CHUNKS[0]}], pc.MAX_CHUNKS),
-            ("HTTP 000", [{"status": "000", "exit": 56, "stderr": "curl: (56) x::error::injected"}], 1),
+            (dict(page=REAL_PAGE, exit=18, stderr="curl: (18) x::error::injected"), 0,
+             "::warning::Changelog list not updated (curl exit 18)"),
+            (dict(status="000", exit=28), 0, "::warning::Changelog list not updated (curl exit 28)"),
+            (dict(page=REAL_PAGE, exit=63), 1, "::error::Changelog list not updated (curl exit 63)"),
+            (dict(page=REAL_PAGE, status="502"), 0, "::warning::Changelog list not updated (HTTP 502)"),
+            (dict(page=REAL_PAGE, status="301"), 1, "::error::Changelog list not updated (HTTP 301)"),
+            (dict(), 1, "::error::Changelog list not updated ("),
         ]
-        for expected, plan, requests in cases:
-            with self.subTest(plan=plan):
-                code, out, calls = self._run(plan)
-                self.assertEqual(code, 0, out)
-                self.assertIn("::warning::Changelog list not updated (", out)
-                self.assertIn(expected, out)
+        for answer, code, expected in cases:
+            with self.subTest(answer=answer):
+                actual_code, out = self._run(**answer)
+                self.assertEqual(actual_code, code, out)
+                self.assertTrue(out.startswith(expected), out)
                 self.assertNotIn("injected", out)
-                self.assertEqual(len(calls), requests)
-                self.assertEqual(_load(self.list_path)["versions"], self.versions[1:])
-        self.assertIn("curl exited 56 on response 1", out)
+                self.assertEqual(json.loads(_read(self.list_path))["versions"], LIST_2026_12_23)
 
 
 if __name__ == "__main__":

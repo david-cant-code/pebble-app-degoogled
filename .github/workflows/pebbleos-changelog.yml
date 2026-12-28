@@ -1,6 +1,6 @@
 name: PebbleOS changelog list
 
-# Once a day, reads Core's public PebbleOS changelog and commits the versions it names to the
+# Once a day, reads Core's public PebbleOS changelog and commits the newest versions it names to the
 # firmware-list branch. A push that changes the parser or this workflow runs the parser tests only.
 on:
   schedule:

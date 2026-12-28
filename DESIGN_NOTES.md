@@ -2600,8 +2600,8 @@ in the app's device suite:
 
 Upstream's Settings > About linked "What's new in the app" to its hosted
 changelog in an embedded WebView. That page describes upstream's
-releases, not Gravel's, and its host (Notion) refuses to render
-inside a WebView at all, so Gravel points the item at its own
+releases, not Gravel's, and its host at the time (Notion) refused to
+render inside a WebView at all, so Gravel points the item at its own
 What's-new popup instead. `WhatsNew.kt` in `:pebble` holds the revision
 counter, the entry list, and the popup composable; the update-triggered
 auto-show wrapper (`WhatsNewDialog`) stays in `:composeApp`. One entry
@@ -2614,7 +2614,8 @@ read.
 
 "What's new in PebbleOS" and "Getting Started & Troubleshooting" keep
 their upstream URLs but open in the external browser: the PebbleOS
-notes share the Notion-in-WebView problem, and the help center is
+notes shared the Notion-in-WebView problem until Core moved them to
+repebble.com in December 2026, and the help center is
 Intercom-backed, so loading it in an embedded WebView makes the app's
 own network traffic include Intercom's endpoints, which the app's
 listing does not (and should not need to) disclose. The upstream
@@ -2880,10 +2881,11 @@ intercept setting and setup's binding of its fetch have no test.
 
 Core publishes PebbleOS builds as GitHub releases
 (https://github.com/coredevices/PebbleOS/releases) and announces releases
-on its public changelog (https://ndocs.repebble.com/pebbleos-changelog).
-The "PebbleOS changelog list" workflow copies the changelog's version
-numbers once a day into `pebbleos-changelog.json` on the `firmware-list`
-branch; the workflow file, `.github/changelog/fetch_and_update.sh` and
+on its public changelog (https://repebble.com/changelog/pebbleos).
+The "PebbleOS changelog list" workflow copies the changelog's 20 highest
+version numbers once a day into `pebbleos-changelog.json` on the
+`firmware-list` branch; the workflow file,
+`.github/changelog/fetch_and_update.sh` and
 `.github/changelog/pebbleos_changelog.py` hold its rules.
 
 - Repository rulesets restrict creating, updating and deleting tags and

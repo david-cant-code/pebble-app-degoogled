@@ -22,7 +22,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.time.Instant
 
 /**
- * The PebbleOS versions Core's public changelog names, as the "PebbleOS changelog list"
+ * The newest PebbleOS versions Core's public changelog names, as the "PebbleOS changelog list"
  * workflow publishes them on the `firmware-list` branch (DESIGN_NOTES.md).
  */
 data class PebbleOsChangelogList(
