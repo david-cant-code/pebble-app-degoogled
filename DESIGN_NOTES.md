@@ -732,8 +732,9 @@ left as it is. Copies this does not reach include a token in another
 form (hashed, for example), on a server or in the app's storage on the
 watch; one for a watch Gravel no longer lists; upstream's token for the
 developer of a listing that has since been replaced; upstream's account
-token; and an item an app named after its account token while that was
-empty (0.5.2, or signed out before it).
+token; an item an app named after its account token while that was empty
+(0.5.2, or signed out before it); and the watch's Bluetooth address,
+which the `ready` event carried up to 0.5.2.
 
 **Watchapp browser data.** PebbleKit JS sessions with Network on share one
 page origin, where IndexedDB, the Cache API and partitioned cookies
@@ -3224,15 +3225,20 @@ What checks it:
   schemes these tests check (the `CLAUDE.md` rule "Composables take their
   colors from the theme").
 - On a phone, drawn (Drawn-text tests, below): `DrawnContrastCheckTest`
-  and `DrawnFontCheckTest` test the two checks themselves. The six piece
-  classes each run twice, once for contrast and once for fit at font size
-  2.0; a test that calls `assertContrast` is skipped in the font run.
+  and `DrawnFontCheckTest` test the two checks themselves. The piece
+  classes (`*DrawnTextTest`) each run twice, once for contrast and once for
+  fit at font size 2.0; a test that calls `assertContrast` is skipped in the
+  font run, and `ServerTokenNotSavedDrawnTextTest` checks the fit of its
+  message alone.
   `SharedPiecesDrawnTextTest` draws the Material pieces most screens use;
   `ThemeFixPiecesDrawnTextTest`, `ScreenColorPiecesDrawnTextTest` and
   `WeatherDrawnTextTest` draw screen pieces, listed in each class's KDoc;
   `NotebookFontPiecesDrawnTextTest` and `ScreenFontPiecesDrawnTextTest`
   draw pieces laid out again to fit at 2.0, and check some sizes at font
-  1.0 only when the phone is at 1.0. `ThemeFixPiecesDrawnTextTest` also
+  1.0 only when the phone is at 1.0. `RebbleStoreDrawnTextTest`,
+  `RebbleAccountNoticeDrawnTextTest`, `SideloadInstallDrawnTextTest` and
+  `ServerTokenNotSavedDrawnTextTest` draw dialogs and notices, named in each
+  class's KDoc. `ThemeFixPiecesDrawnTextTest` also
   measures the spinners and icons it names at 4.5:1. The font check draws
   at the phone's own width; the drawn tests were run on a Pixel 6 Pro at
   its default display size (411 dp wide) with its font size at 1.0, so

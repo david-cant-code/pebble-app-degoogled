@@ -611,6 +611,36 @@ queried name reaches the domain's nameserver, so an uncovered lookup is a
 low-bandwidth channel out. Whether a watchapp with Network off can cause a
 lookup has not been measured; measuring it comes first, then a decision.
 
+## A watchapp with internet access can still recognize you
+
+**Status: accepted; internet access is off by default.**
+
+Gravel gives each watchapp its own random IDs for your watch and account
+(`DESIGN_NOTES.md`, Watchapp IDs), so those IDs do not tell a developer
+that two of their apps run on the same watch. An app you allow online can
+still recognize you, and its developer may be able to link their apps, by:
+
+- the app's own IDs and what it saves, which stay the same each time it
+  runs. Removing the app does not clear them. An encrypted backup (from
+  Android 9) or a phone-to-phone transfer (from Android 12) carries them to
+  a new phone.
+- your IP address.
+- what it can read, for example the watch's model, color, language and
+  firmware version, health data the watch gives it, the phone's language,
+  time zone and screen size, on some WebViews its model and Android version
+  too, your location if you allow it, and what you enter in its settings.
+- the permanent watch ID, which an app gets while its Permanent watch ID
+  switch is on. Up to 0.5.2 Gravel gave apps this ID and the watch's
+  Bluetooth address. Developers who received them still have them, and
+  Gravel does not find every copy an app saved.
+
+Gravel does not clear everything the WebView keeps between apps: the list
+of browser details a site asked for stays. On an older Android System
+WebView more stays, so an app may also find data another one left
+(`DESIGN_NOTES.md`, Watchapp browser data).
+
+A button that gives an app new IDs is planned.
+
 ## Google's WebView can send crash reports from Gravel
 
 **Status: open; an app cannot turn this off.**

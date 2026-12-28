@@ -415,7 +415,8 @@ fun WatchappPermissionControls(uuid: Uuid, modifier: Modifier = Modifier) {
                 "these control what that code can reach. They do not cover a separate " +
                 "companion app on your phone, which uses its own Android permissions. " +
                 "Turning internet off can stop features that need it, such as third-party " +
-                "weather, from working.",
+                "weather, from working. With internet on, the app can send its developer anything " +
+                "it has saved, so the developer can recognize you each time the app connects.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 12.dp),
