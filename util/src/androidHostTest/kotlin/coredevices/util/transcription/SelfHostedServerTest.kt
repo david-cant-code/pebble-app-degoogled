@@ -196,6 +196,23 @@ class SelfHostedServerTest {
     }
 
     @Test
+    fun aTokenThatCannotBeEncryptedLeavesTheStoredOnesAlone() {
+        val settings = MapSettings()
+        val cipher = FlakyCipher()
+        val store = SelfHostedServerStore(settings, cipher)
+        assertTrue(store.setToken("a.test:443", "tok-a"))
+        unbound(settings, cipher, "old-token")
+
+        cipher.failingEncrypt = true
+        assertEquals(false, store.setToken("b.test:443", "tok-b"))
+        store.adoptUnboundToken("b.test:443")
+        assertEquals("tok-a", store.tokenFor("a.test:443"))
+        assertTrue(settings.hasKey("stt_server_token"))
+        assertTrue(store.setToken("a.test:443", null), "a removal encrypts nothing")
+        assertNull(store.storedToken())
+    }
+
+    @Test
     fun storeEncryptsTheTokenAndKeepsPinsPerHost() {
         val settings = MapSettings()
         val store = SelfHostedServerStore(settings, PlainCipher)

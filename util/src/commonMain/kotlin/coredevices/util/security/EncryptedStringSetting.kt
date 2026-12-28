@@ -60,16 +60,23 @@ class EncryptedStringSetting(
             return
         }
 
+        if (!replace(value)) {
+            // Falling back to plaintext would quietly reintroduce the exposure this class exists
+            // to close, so store nothing. RealPebbleAccount keeps the value in memory, so the
+            // current session still works and only persistence across restart is lost.
+            settings.remove(key)
+        }
+    }
+
+    /** Stores [value], or returns false and keeps what is stored when it cannot be encrypted. */
+    fun replace(value: String): Boolean {
         val encrypted = cipher.encrypt(value)
         if (encrypted == null) {
-            // Falling back to plaintext would quietly reintroduce the exposure this class exists
-            // to close, so store nothing. The caller keeps the value in memory, so the current
-            // session still works and only persistence across restart is lost.
             logger.e { "Could not encrypt '$key'; refusing to store it in the clear" }
-            settings.remove(key)
-            return
+            return false
         }
         settings.putString(key, PREFIX + encrypted)
+        return true
     }
 
     private companion object {

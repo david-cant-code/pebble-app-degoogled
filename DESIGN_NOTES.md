@@ -949,10 +949,12 @@ The replacement is whisper.cpp (MIT), compiled from source:
   saved for, and a dictation, a Notebook request and the dialog's test
   read it for the address the request goes to (`tokenFor`); a URL edited
   to another server is tested and saved without it unless a new one is
-  typed. A token an earlier build stored without an address is given
-  the configured server's at app start or when the dialog opens
-  (`adoptUnboundServerToken`), or removed when no valid server is
-  configured; one that cannot be read then stays for the next time.
+  typed. When a typed token cannot be encrypted, Save changes nothing and
+  the dialog says so (`saveServerSettings`). A token an earlier build
+  stored without an address is given the configured server's at app
+  start or when the dialog opens (`adoptUnboundServerToken`), or removed
+  when no valid server is configured; one that cannot be read then stays
+  for the next time.
   Transport is https only, like
   every other connection in the app; the trust rule
   (`decideServerTrust`) is: a pin for the host and port, once one

@@ -4,12 +4,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,10 @@ internal fun serverTestStatusText(status: Int): String = when (status) {
     else -> "Server returned HTTP $status."
 }
 
+/** What the dialog says when [saveServerSettings] could not store the token. */
+const val SERVER_TOKEN_NOT_SAVED =
+    "Could not save the token, so nothing was changed. Try again. If it keeps happening, try restarting the phone."
+
 /**
  * The token a request from the dialog carries, and the one kept on save:
  * none without a server ([hostPort] null, the URL removed), else the typed
@@ -71,7 +78,8 @@ internal fun effectiveServerToken(typed: String, clearToken: Boolean, saved: Str
 
 /**
  * Gravel: Save's writes, the store's before the config's. A request reads the address, then the token; with the
- * config written last, one started on the config's change reads the token saved for that address.
+ * config written last, one started on the config's change reads the token saved for that address. Returns false, with
+ * nothing saved, when the token cannot be stored.
  */
 internal fun saveServerSettings(
     holder: CoreConfigHolder,
@@ -81,14 +89,15 @@ internal fun saveServerSettings(
     token: String,
     clearToken: Boolean,
     savedHostPort: String?,
-) {
+): Boolean {
     val cleaned = url.trim().ifBlank { null }
     val hostPort = cleaned?.let(::serverHostPort)
     // A token left alone for the same address is not read: one that cannot be decrypted for the moment stays.
     if (token.isNotBlank() || clearToken || hostPort != savedHostPort) {
         val currentToken = store.tokenFor(savedHostPort)
         val nextToken = effectiveServerToken(token, clearToken, currentToken, savedHostPort, hostPort)
-        if (hostPort != savedHostPort || writesServerToken(nextToken, currentToken)) store.setToken(hostPort = hostPort, value = nextToken)
+        val writes = hostPort != savedHostPort || writesServerToken(nextToken, currentToken)
+        if (writes && !store.setToken(hostPort = hostPort, value = nextToken)) return false
     }
     if (cleaned == null) savedHostPort?.let(store::forget)
     store.keepDictationLaneOnlyFor(hostPort)
@@ -105,6 +114,7 @@ internal fun saveServerSettings(
             ),
         ),
     )
+    return true
 }
 
 /**
@@ -139,10 +149,12 @@ internal fun dialogRequestToken(store: SelfHostedServerStore, typed: String, cle
  * server and drops its token and pin.
  */
 @Composable
-fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
-    val coreConfigHolder: CoreConfigHolder = koinInject()
-    val store: SelfHostedServerStore = koinInject()
-    val service: SelfHostedTranscriptionService = koinInject()
+fun SelfHostedServerDialog(
+    onDismissRequest: () -> Unit,
+    coreConfigHolder: CoreConfigHolder = koinInject(),
+    store: SelfHostedServerStore = koinInject(),
+    service: SelfHostedTranscriptionService = koinInject(),
+) {
     val scope = rememberCoroutineScope()
     val initial = remember { coreConfigHolder.config.value.sttConfig }
 
@@ -161,6 +173,8 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     // Bumped when a pin is written or forgotten, so the trust line re-reads the store.
     var pinVersion by remember { mutableIntStateOf(0) }
+    // Saves that could not store the token since the last edit, test or change of the trusted certificate.
+    var failedSaves by remember { mutableIntStateOf(0) }
 
     val urlProblem = validateServerUrl(url).takeUnless { it == ServerUrlProblem.Empty }
     val hostPort = serverHostPort(url)
@@ -184,6 +198,7 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
         scope.launch {
             busy = true
             status = null
+            failedSaves = 0
             pending = null
             try {
                 val probe = probeServerCertificate(hp.substringBeforeLast(':'), hp.substringAfterLast(':').toInt())
@@ -204,6 +219,7 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
     fun trustPending() {
         val (hp, probe) = pending ?: return
         pending = null
+        failedSaves = 0
         val target = url.trim()
         if (serverHostPort(target) != hp) return
         store.trust(hp, probe.fingerprint)
@@ -219,8 +235,12 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
     }
 
     fun save() {
-        saveServerSettings(coreConfigHolder, store, url, model, token, clearToken, savedHostPort)
-        onDismissRequest()
+        if (saveServerSettings(coreConfigHolder, store, url, model, token, clearToken, savedHostPort)) {
+            onDismissRequest()
+        } else {
+            status = null
+            failedSaves++
+        }
     }
 
     M3Dialog(
@@ -246,7 +266,7 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = url,
-                onValueChange = { url = it; status = null; pending = null },
+                onValueChange = { url = it; status = null; pending = null; failedSaves = 0 },
                 label = { Text("Server URL") },
                 placeholder = { Text("https://stt.home.lan:8443/inference") },
                 singleLine = true,
@@ -257,7 +277,7 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
             )
             OutlinedTextField(
                 value = model,
-                onValueChange = { model = it },
+                onValueChange = { model = it; failedSaves = 0 },
                 label = { Text("Model name (optional)") },
                 supportingText = { Text("Leave empty for whisper.cpp's server.") },
                 singleLine = true,
@@ -266,7 +286,7 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
             )
             OutlinedTextField(
                 value = token,
-                onValueChange = { token = it; clearToken = false },
+                onValueChange = { token = it; clearToken = false; failedSaves = 0 },
                 label = { Text(tokenFieldLabel(token, clearToken, hasStoredToken, savedHostPort, hostPort)) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
@@ -274,7 +294,7 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
                 modifier = Modifier.fillMaxWidth(),
             )
             if (hasStoredToken && !clearToken && hostPort == savedHostPort) {
-                TextButton(onClick = { clearToken = true; token = "" }) { Text("Clear saved token") }
+                TextButton(onClick = { clearToken = true; token = ""; failedSaves = 0 }) { Text("Clear saved token") }
             }
             Spacer(Modifier.height(8.dp))
             if (busy) {
@@ -304,13 +324,25 @@ fun SelfHostedServerDialog(onDismissRequest: () -> Unit) {
             }
             if (pending == null && pinned != null) {
                 Text("Trusted certificate SHA-256 $pinned", fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = { hostPort?.let(store::forget); pinVersion++; status = null }) {
+                TextButton(onClick = { hostPort?.let(store::forget); pinVersion++; status = null; failedSaves = 0 }) {
                     Text("Forget trusted certificate")
                 }
             }
             status?.let {
                 Spacer(Modifier.height(8.dp))
                 Text(it, style = MaterialTheme.typography.bodyMedium)
+            }
+            if (failedSaves > 0) {
+                val shown = remember { BringIntoViewRequester() }
+                // Save stays on screen while this part scrolls, so the message can start out of view.
+                LaunchedEffect(failedSaves) { shown.bringIntoView() }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    SERVER_TOKEN_NOT_SAVED,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.bringIntoViewRequester(shown),
+                )
             }
         }
     }

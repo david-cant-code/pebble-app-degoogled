@@ -205,11 +205,19 @@ class SelfHostedServerStore(private val settings: Settings, cipher: SecretCipher
         return if (hostPort != null && at > 0 && saved.substring(0, at) == hostPort) saved.substring(at + 1) else null
     }
 
-    /** Gravel: saves [value] as the token of [hostPort], or removes the saved token without either; a token stored without an address goes too. */
-    fun setToken(hostPort: String?, value: String?) {
+    /**
+     * Gravel: saves [value] as the token of [hostPort], or removes the saved token without either; a token stored
+     * without an address goes too. Returns false, with the stored tokens as they were, when [value] cannot be encrypted.
+     */
+    fun setToken(hostPort: String?, value: String?): Boolean {
         val token = value?.trim()?.takeIf { it.isNotBlank() }
-        boundToken.set(if (hostPort != null && token != null) "$hostPort\n$token" else null)
+        if (hostPort == null || token == null) {
+            boundToken.set(null)
+        } else if (!boundToken.replace("$hostPort\n$token")) {
+            return false
+        }
         settings.remove(UNBOUND_TOKEN_KEY)
+        return true
     }
 
     /**
@@ -221,10 +229,7 @@ class SelfHostedServerStore(private val settings: Settings, cipher: SecretCipher
         if (!settings.hasKey(UNBOUND_TOKEN_KEY)) return
         if (hostPort != null) {
             val token = unboundToken.get()?.trim() ?: return
-            if (token.isNotEmpty()) {
-                boundToken.set("$hostPort\n$token")
-                if (!settings.hasKey(TOKEN_KEY)) return
-            }
+            if (token.isNotEmpty() && !boundToken.replace("$hostPort\n$token")) return
         }
         settings.remove(UNBOUND_TOKEN_KEY)
     }

@@ -39,10 +39,11 @@ class SelfHostedServerDialogTest {
         }
     }
 
-    /** Can fail to decrypt the way a Keystore hiccup does. */
+    /** Can fail the way a Keystore hiccup does. */
     private class PlainCipher : SecretCipher {
         var failing = false
-        override fun encrypt(plaintext: String): String = "enc:$plaintext"
+        var failingEncrypt = false
+        override fun encrypt(plaintext: String): String? = if (failingEncrypt) null else "enc:$plaintext"
         override fun decrypt(stored: String): DecryptResult =
             if (failing) DecryptResult.TransientFailure else DecryptResult.Success(stored.removePrefix("enc:"))
     }
@@ -81,6 +82,44 @@ class SelfHostedServerDialogTest {
         EncryptedStringSetting(settings, cipher, "stt_server_token").set("older-token")
         saveServerSettings(holder, store, a, model = "", token = "", clearToken = false, savedHostPort = serverHostPort(a))
         assertTrue(settings.hasKey("stt_server_token"), "a token not yet given an address stays")
+    }
+
+    @Test
+    fun saveChangesNothingWhenTheTokenCannotBeStored() {
+        val settings = RecordingSettings()
+        val cipher = PlainCipher()
+        val holder = CoreConfigHolder(defaultValue = CoreConfig(), settings = settings, json = Json { ignoreUnknownKeys = true })
+        val store = SelfHostedServerStore(settings, cipher)
+        val a = "https://a.example.net/inference"
+        val b = "https://b.example.net/inference"
+        fun save(url: String, token: String, saved: String?, clear: Boolean = false): Boolean {
+            settings.writes.clear()
+            return saveServerSettings(holder, store, url, model = "base", token = token, clearToken = clear, savedHostPort = saved?.let(::serverHostPort))
+        }
+
+        cipher.failingEncrypt = true
+        assertFalse(save(a, "tok-a", saved = null))
+        assertEquals(emptyList(), settings.writes, "a first server")
+        cipher.failingEncrypt = false
+        assertTrue(save(a, "tok-a", saved = null))
+
+        cipher.failingEncrypt = true
+        assertFalse(save(a, "tok-new", saved = a))
+        assertEquals(emptyList(), settings.writes, "a new token for the same server")
+        assertFalse(save(b, "tok-b", saved = a))
+        assertEquals(emptyList(), settings.writes, "another server with its token")
+        cipher.failing = true
+        assertFalse(save(a, "tok-a", saved = a))
+        assertEquals(emptyList(), settings.writes, "the stored token cannot be read either")
+        cipher.failing = false
+        assertEquals("tok-a", store.tokenFor(serverHostPort(a)))
+        assertEquals(a, holder.config.value.sttConfig.serverUrl)
+
+        assertTrue(save(a, "", saved = a), "no token typed")
+        assertTrue(save(a, "", saved = a, clear = true), "the token cleared")
+        assertNull(store.storedToken())
+        assertTrue(save("", "", saved = a), "the server removed")
+        assertNull(holder.config.value.sttConfig.serverUrl)
     }
 
     /** A request reads the address, then the token: the token is settled before the address a run starts on. */
