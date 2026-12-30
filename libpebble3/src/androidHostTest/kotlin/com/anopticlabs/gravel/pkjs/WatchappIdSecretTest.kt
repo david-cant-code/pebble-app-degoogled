@@ -95,6 +95,30 @@ class WatchappIdSecretTest {
     }
 
     @Test
+    fun aRenewedSecretIsANewOneAndStored() {
+        val secret = WatchappIdSecret(file)
+        val before = secret.bytes()
+
+        assertTrue(secret.renew())
+
+        assertFalse(secret.bytes().contentEquals(before))
+        assertContentEquals(secret.bytes(), WatchappIdSecret(file).bytes())
+    }
+
+    @Test
+    fun aRenewalThatCannotBeStoredKeepsTheSecret() {
+        val secret = WatchappIdSecret(file)
+        val before = secret.bytes()
+        // The staged file's name is taken by a directory.
+        assertTrue(File(dir, "secret.new").mkdir())
+
+        assertFalse(secret.renew())
+
+        assertContentEquals(before, secret.bytes())
+        assertContentEquals(before, WatchappIdSecret(file).bytes())
+    }
+
+    @Test
     fun twoFirstCallsAtOnceMakeOneSecret() {
         val made = AtomicInteger()
         val bothMaking = CountDownLatch(2)

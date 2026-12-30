@@ -115,6 +115,12 @@ object WatchappBrowserData {
         }
     }
 
+    /** Waits for settings screens that are closing, then gives pages just destroyed [DESTROY_TIME] to end. */
+    internal suspend fun awaitEndedPages() {
+        settingsProfileBusy.withLock { }
+        delay(DESTROY_TIME)
+    }
+
     private suspend fun clearSettingsProfile(): Boolean = clear { done ->
         if (hasSettingsProfile) {
             val profile = ProfileStore.getInstance().getOrCreateProfile(SETTINGS_PROFILE)

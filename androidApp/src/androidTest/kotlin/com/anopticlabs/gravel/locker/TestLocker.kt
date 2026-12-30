@@ -3,6 +3,8 @@ package com.anopticlabs.gravel.locker
 import android.content.Context
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import com.anopticlabs.gravel.pkjs.WatchappSessionGate
+import com.anopticlabs.gravel.pkjs.WatchesToClearStore
 import com.russhwolf.settings.MapSettings
 import io.rebble.libpebblecommon.ErrorTracker
 import io.rebble.libpebblecommon.LibPebbleAnalytics
@@ -107,6 +109,10 @@ fun testLocker(context: Context, database: Database, cache: LockerPBWCache, scop
         errorTracker = ErrorTracker(),
         coroutineScope = libPebbleScope,
         settings = settings,
+        watchappSessionGate = WatchappSessionGate(object : WatchesToClearStore {
+            override fun load() = emptyMap<Uuid, Set<String>>()
+            override suspend fun save(watches: Map<Uuid, Set<String>>) {}
+        }),
     )
 }
 

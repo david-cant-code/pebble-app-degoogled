@@ -62,7 +62,7 @@ class JsTokenUtil(
      * newest first: a store listing added over a sideloaded app changed upstream's token.
      */
     suspend fun replacedIds(app: LockerEntry, watchTokens: Map<String, String>): Map<String, String>? {
-        if (!watchappIds.lasting) return null
+        if (!watchappIds.lasting(app.id)) return null
         return buildMap {
             for ((serial, current) in watchTokens) {
                 put(watchappIds.watchId(app.id, serial), current)

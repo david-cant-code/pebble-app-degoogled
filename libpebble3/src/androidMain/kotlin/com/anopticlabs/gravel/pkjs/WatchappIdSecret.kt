@@ -2,16 +2,14 @@ package com.anopticlabs.gravel.pkjs
 
 import co.touchlab.kermit.Logger
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.channels.FileChannel
-import java.nio.file.StandardOpenOption
 import java.security.SecureRandom
 
 /**
- * The random secret behind one install's watchapp IDs, kept in [file] and made on first use. A file that is missing,
- * not [SECRET_BYTES] long or all zeros is replaced, which changes every ID. A file that cannot be read is left alone,
- * and a new secret that may not be stored is still used; in both cases the secret may last only until the process ends.
+ * A random secret behind this install's watchapp IDs, kept in [file] and made on first use. A file that is missing,
+ * not [SECRET_BYTES] long or all zeros is replaced, which changes the IDs made from it. A file that cannot be read is
+ * left alone, and a new secret that may not be stored is still used; in both cases the secret may last only until the
+ * process ends.
  */
 class WatchappIdSecret internal constructor(
     private val file: File,
@@ -34,6 +32,15 @@ class WatchappIdSecret internal constructor(
         return stored
     }
 
+    /** Replaces the secret. Returns false when the new one may not be stored: [file] can then hold either. */
+    @Synchronized
+    fun renew(): Boolean {
+        val new = fresh()
+        if (!store(new)) return false
+        loaded = new
+        return true
+    }
+
     private fun load(): ByteArray {
         if (!file.exists()) return fresh().also(::store)
         val saved = try {
@@ -49,20 +56,13 @@ class WatchappIdSecret internal constructor(
 
     private fun fresh() = ByteArray(SECRET_BYTES).also(fillRandom)
 
-    private fun store(secret: ByteArray) {
-        try {
-            val staged = File(file.parentFile, "${file.name}.new")
-            FileOutputStream(staged).use { out ->
-                out.write(secret)
-                out.fd.sync()
-            }
-            if (!staged.renameTo(file)) throw IOException("the new secret could not be moved into place")
-            // The rename is on the disk once the directory is synced (Linux man-pages, fsync(2)).
-            FileChannel.open(file.parentFile!!.toPath(), StandardOpenOption.READ).use { it.force(true) }
-            stored = true
-        } catch (e: IOException) {
-            logger.e { "Could not store the watchapp ID secret (${e::class.simpleName})" }
-        }
+    private fun store(secret: ByteArray): Boolean = try {
+        writeDurably(file, secret)
+        stored = true
+        true
+    } catch (e: IOException) {
+        logger.e { "Could not store the watchapp ID secret (${e::class.simpleName})" }
+        false
     }
 
     internal companion object {

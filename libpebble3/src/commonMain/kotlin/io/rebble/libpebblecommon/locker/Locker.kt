@@ -10,6 +10,7 @@ import com.anopticlabs.gravel.locker.PbwDownloadGate
 import com.anopticlabs.gravel.locker.PbwDownloadRefused
 import com.anopticlabs.gravel.locker.PbwRequestApp
 import com.anopticlabs.gravel.locker.askGateOnEveryHop
+import com.anopticlabs.gravel.pkjs.WatchappSessionGate
 import com.anopticlabs.gravel.watchapp.isRegularFile
 import com.anopticlabs.gravel.watchapp.sha256Hex
 import com.russhwolf.settings.Settings
@@ -94,6 +95,7 @@ class Locker(
     private val errorTracker: ErrorTracker,
     private val coroutineScope: LibPebbleCoroutineScope,
     private val settings: Settings,
+    private val watchappSessionGate: WatchappSessionGate,
 ) : LockerApi {
     private val lockerEntryDao = database.lockerEntryDao()
     private val timelinePinDao = database.timelinePinDao()
@@ -170,6 +172,8 @@ class Locker(
         logger.v { "waitUntilAppSyncedToWatch $id" }
         try {
             withTimeout(timeout) {
+                // Gravel: a reset takes the app off the watch and adds it back.
+                watchappSessionGate.awaitAllowed(id, identifier.asString)
                 lockerEntryDao.dirtyRecordsForWatchInsert(
                     identifier = identifier.asString,
                     timestampMs = timeProvider.now().toEpochMilliseconds(),

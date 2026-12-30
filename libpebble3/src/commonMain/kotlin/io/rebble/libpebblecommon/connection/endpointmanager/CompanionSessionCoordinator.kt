@@ -30,8 +30,9 @@ internal sealed class SessionEvent {
  * collected stream: both kinds of event tear down and rebuild the same session
  * state, so they must never interleave. The effects (stopping and starting real
  * sessions) are injected, because they live in CompanionAppLifecycleManager among
- * Room- and WebView-backed machinery a unit test cannot construct; every decision
- * about when they run lives here, pinned by CompanionSessionCoordinatorTest.
+ * Room- and WebView-backed machinery a unit test cannot construct. The decisions
+ * about when they run live here, pinned by CompanionSessionCoordinatorTest, apart
+ * from whether a reset keeps an app out (WatchappSessionGate).
  *
  * Decision model:
  *  - [SessionEvent.AppChanged] is conflated to the newest watch state: an event is
@@ -51,6 +52,8 @@ internal class CompanionSessionCoordinator(
     private val currentSessionApp: () -> Uuid?,
     private val stopSession: suspend () -> Unit,
     private val startSession: suspend (Uuid) -> Unit,
+    // Gravel: asked right before each start. After a false, [run]'s flow sends the app again once it may start.
+    private val mayStart: (Uuid) -> Boolean = { true },
 ) {
     private val logger = Logger.withTag("CompanionSessionCoordinator")
 
@@ -107,10 +110,7 @@ internal class CompanionSessionCoordinator(
                 }
                 lastProcessedApp = event.uuid
                 stopSession()
-                if (event.uuid != null) {
-                    currentGeneration++
-                    startSession(event.uuid)
-                }
+                if (event.uuid != null) startIfAllowed(event.uuid)
             }
 
             is SessionEvent.RestartRequested -> {
@@ -118,10 +118,18 @@ internal class CompanionSessionCoordinator(
                 if (currentGeneration != event.generation) return
                 logger.d { "Restarting companion apps for ${event.uuid} at a session watcher's request" }
                 stopSession()
-                currentGeneration++
-                startSession(event.uuid)
+                startIfAllowed(event.uuid)
             }
         }
+    }
+
+    private suspend fun startIfAllowed(uuid: Uuid) {
+        if (!mayStart(uuid)) {
+            lastProcessedApp = null
+            return
+        }
+        currentGeneration++
+        startSession(uuid)
     }
 }
 

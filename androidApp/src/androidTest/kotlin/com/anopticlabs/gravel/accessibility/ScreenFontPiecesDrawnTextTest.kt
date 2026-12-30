@@ -52,6 +52,8 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import com.anopticlabs.gravel.debug.LARGEST_FONT_SCALE
 import com.anopticlabs.gravel.pkjs.PermanentWatchIdSwitch
+import com.anopticlabs.gravel.pkjs.ResetWatchappButton
+import com.anopticlabs.gravel.pkjs.WatchappResetResult
 import coredevices.pebble.ui.AllAppsRow
 import coredevices.pebble.ui.AppSwitchCard
 import coredevices.pebble.ui.ChangelogEntryHeader
@@ -74,14 +76,19 @@ import coredevices.pebble.ui.WatchappPermissionRow
 import coredevices.pebble.ui.basicSettingsDropdownItem
 import coredevices.pebble.ui.basicSettingsNumberFieldItem
 import coredevices.pebble.ui.basicSettingsNumberItem
+import io.rebble.libpebblecommon.connection.FakeLibPebble
+import io.rebble.libpebblecommon.connection.LibPebble
 import io.rebble.libpebblecommon.connection.NotificationApps
 import io.rebble.libpebblecommon.database.MillisecondInstant
 import io.rebble.libpebblecommon.database.dao.ChannelAndCount
 import io.rebble.libpebblecommon.database.entity.ChannelItem
+import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.database.entity.MuteState
 import io.rebble.libpebblecommon.database.entity.NotificationAppItem
 import io.rebble.libpebblecommon.locker.AppType
+import io.rebble.libpebblecommon.locker.PermissionSetting
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -98,7 +105,8 @@ import kotlin.uuid.Uuid
  * dropdown value one word wider than half the width its row offers it, which breaks inside that word: the tab bar, the
  * top bar's title, Locker list entries, the app detail rows and changelog headers, the All Apps row, a notification
  * channel's row, an app's switch cards, settings dropdowns, default buttons and number fields, the backlight color
- * sliders, and the watchapp permission list and choices; also the permanent watch ID switch and its confirm dialog.
+ * sliders, and the watchapp permission list and choices; also the permanent watch ID switch and the reset button of an
+ * app's page, each with its confirm dialog.
  * Layout said to hold at font 1.0 is checked in the contrast run, which is skipped when the phone is not at 1.0.
  *
  * Run with:
@@ -454,6 +462,37 @@ class ScreenFontPiecesDrawnTextTest(private val check: DrawnCheck) {
         showPermanentWatchIdSwitch()
         drawn.compose.onNode(isToggleable()).performClick()
         drawn.compose.onNodeWithText("Use your permanent watch ID?").assertExists()
+        drawn.assertReadable()
+    }
+
+    // With every line the question can have, and below the button the longest text a failed reset leaves.
+    private fun showResetWatchappButton() {
+        val app = Uuid.random()
+        val fake = FakeLibPebble().apply { lastResets.value = mapOf(app to WatchappResetResult.Failed) }
+        runBlocking { fake.setWatchappPermission(app, LockerAppPermissionType.PermanentWatchId, PermissionSetting.Allow) }
+        val libPebble = object : LibPebble by fake {
+            override suspend fun leavesDataOnWatch(app: Uuid) = true
+        }
+        drawn.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 15.dp)) {
+                ResetWatchappButton(app, longTitle, say = {}, libPebble = libPebble)
+            }
+        }
+    }
+
+    @Test
+    fun resetWatchappButton() {
+        showResetWatchappButton()
+        drawn.compose.onNodeWithText("Couldn't finish resetting", substring = true).assertExists()
+        drawn.assertReadable()
+    }
+
+    @Test
+    fun resetWatchappConfirm() {
+        showResetWatchappButton()
+        drawn.compose.onNodeWithText("Reset app ID and data").performClick()
+        drawn.compose.onNodeWithText("Reset $longTitle?").assertExists()
+        drawn.compose.onNodeWithText("Permanent watch ID is on", substring = true).assertExists()
         drawn.assertReadable()
     }
 

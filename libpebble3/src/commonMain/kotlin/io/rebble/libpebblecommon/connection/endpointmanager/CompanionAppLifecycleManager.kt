@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.locker.namesApp
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.shouldRunPkjs
+import com.anopticlabs.gravel.pkjs.WatchappSessionGate
 import com.anopticlabs.gravel.watchapp.InjectedWatchAppCaptures
 import com.anopticlabs.gravel.watchapp.WatchAppCaptures
 import com.anopticlabs.gravel.watchapp.relayWatchAppMessages
@@ -64,12 +65,14 @@ class CompanionAppLifecycleManager(
     private val watchappPermissions: WatchappPermissionResolver,
     private val networkDenyEnforcement: NetworkDenyEnforcement,
     private val watchAppCaptures: InjectedWatchAppCaptures,
+    private val sessionGate: WatchappSessionGate,
 ): ConnectedPebble.PKJS, ConnectedPebble.CompanionAppControl {
     companion object {
         private val logger = Logger.withTag(CompanionAppLifecycleManager::class.simpleName!!)
     }
 
     private lateinit var device: CompanionAppDevice
+    private val watch get() = device.identifier.asString
 
     private var activeAppScope: CoroutineScope = CoroutineScope(Job().also { it.cancel() })
 
@@ -78,14 +81,21 @@ class CompanionAppLifecycleManager(
     // session before acting on it.
     private var currentEntry: LockerEntry? = null
 
-    // Fork: every decision about when sessions stop, start, and restart lives in
+    // Fork: the decisions about when sessions stop, start, and restart live in
     // the coordinator (see its KDoc for the model); this class only supplies the
     // effects, which need the locker DAO, PBW cache, and WebView machinery that
     // unit tests cannot construct.
     private val sessionCoordinator = CompanionSessionCoordinator(
-        latestRunningApp = { appRunStateService.runningApp.value },
+        latestRunningApp = { sessionGate.allowedNow(appRunStateService.runningApp.value, watch) },
         currentSessionApp = { currentEntry?.id },
-        stopSession = { handleAppStop() },
+        mayStart = { sessionGate.tryEnter(this, it, watch) },
+        stopSession = {
+            try {
+                handleAppStop()
+            } finally {
+                sessionGate.leave(this)
+            }
+        },
         startSession = { uuid ->
             // Fresh lookup on every start so a permission restart also picks up the
             // newest locker entry for the app.
@@ -279,7 +289,7 @@ class CompanionAppLifecycleManager(
         // Fork: session decisions live in CompanionSessionCoordinator; this wiring
         // stays thin so upstream merges only touch the effect lambdas above.
         connectionScope.launch {
-            sessionCoordinator.run(appRunStateService.runningApp)
+            sessionCoordinator.run(sessionGate.allowed(appRunStateService.runningApp, watch))
         }
     }
 }

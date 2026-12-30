@@ -5,6 +5,12 @@ import com.anopticlabs.gravel.link.WatchLinkPace
 import com.anopticlabs.gravel.locker.PbwDownloadGate
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.pkjs.SavedWatchappIds
+import com.anopticlabs.gravel.pkjs.StoredWatchappFlags
+import com.anopticlabs.gravel.pkjs.WatchappFlags
+import com.anopticlabs.gravel.pkjs.WatchappReset
+import com.anopticlabs.gravel.pkjs.WatchappResets
+import com.anopticlabs.gravel.pkjs.WatchappSessionGate
+import com.anopticlabs.gravel.pkjs.WatchappWatchClearer
 import com.anopticlabs.gravel.watchapp.InjectedWatchAppCaptures
 import com.russhwolf.settings.Settings
 import io.ktor.client.HttpClient
@@ -107,11 +113,13 @@ import io.rebble.libpebblecommon.database.dao.LockerEntryRealDao
 import io.rebble.libpebblecommon.database.dao.NotificationAppRealDao
 import io.rebble.libpebblecommon.database.dao.RealWatchPrefs
 import io.rebble.libpebblecommon.database.dao.TimelineNotificationRealDao
+import io.rebble.libpebblecommon.database.dao.KnownWatchDao
 import io.rebble.libpebblecommon.database.entity.HealthSettingsEntryDao
 import io.rebble.libpebblecommon.database.entity.LockerEntryDao
 import io.rebble.libpebblecommon.database.entity.NotificationAppItemDao
 import io.rebble.libpebblecommon.database.entity.TimelineNotificationDao
 import io.rebble.libpebblecommon.database.getRoomDatabase
+import io.rebble.libpebblecommon.disk.pbw.PbwApp
 import io.rebble.libpebblecommon.datalogging.Datalogging
 import io.rebble.libpebblecommon.datalogging.HealthDataProcessor
 import io.rebble.libpebblecommon.health.Health
@@ -430,6 +438,8 @@ fun initKoin(
                         get(),
                         // watchappPermissions
                         get(),
+                        // watchappResets
+                        get(),
                     )
                 } bind LibPebble::class
                 single { RealConnectionScopeFactory(koin) } bind ConnectionScopeFactory::class
@@ -463,6 +473,26 @@ fun initKoin(
                 single {
                     val knownWatches = get<Database>().knownWatchDao()
                     SavedWatchappIds(get(), { knownWatches.knownWatches().map { it.serial } }) { createJSSettings(get(), it) }
+                }
+                singleOf(::WatchappSessionGate)
+                singleOf(::StoredWatchappFlags) bind WatchappFlags::class
+                single<WatchappResets> {
+                    val knownWatches = get<KnownWatchDao>()
+                    val pbwCache = get<LockerPBWCache>()
+                    val locker = get<Locker>()
+                    WatchappReset(
+                        locker = get(),
+                        pins = get(),
+                        reminders = get(),
+                        ids = get(),
+                        savedData = get(),
+                        gate = get(),
+                        scope = get(),
+                        knownWatches = { knownWatches.knownWatches().map { it.transportIdentifier }.toSet() },
+                        declaredUuid = { PbwApp(pbwCache.getPBWFileForApp(it.id, it.version, locker)).info.uuid },
+                        flags = get(),
+                        captureApp = get<InjectedWatchAppCaptures>().captures?.appUuid,
+                    )
                 }
                 singleOf(::Datalogging)
                 singleOf(::Health)
@@ -525,7 +555,7 @@ fun initKoin(
                             get(), get(), get(),
                             get(), get(), get(),
                             get(), get(), get(), get(), get(),
-                            get(),
+                            get(), get(),
                         )
                     } bind PebbleConnector::class
                     scopedOf(::PebbleProtocolRunner)
@@ -574,6 +604,7 @@ fun initKoin(
                     scopedOf(::DebugPebbleProtocolSender)
                     scopedOf(::CompanionAppLifecycleManager)
                     scopedOf(::BlobDB)
+                    scopedOf(::WatchappWatchClearer)
                     scopedOf(::PhoneControlManager)
                     scopedOf(::MusicControlManager)
                     scopedOf(::AppOrderManager)

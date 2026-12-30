@@ -1,6 +1,7 @@
 package io.rebble.libpebblecommon.connection
 
 import co.touchlab.kermit.Logger
+import com.anopticlabs.gravel.pkjs.WatchappWatchClearer
 import io.rebble.libpebblecommon.WatchConfigFlow
 import io.rebble.libpebblecommon.connection.ConnectingPebbleState.Connected
 import io.rebble.libpebblecommon.connection.ConnectingPebbleState.Connecting
@@ -165,6 +166,7 @@ class RealPebbleConnector(
     private val languagePackInstaller: RealLanguagePackInstaller,
     private val healthService: HealthService,
     private val notificationImageProvider: NotificationImageProvider,
+    private val watchappWatchClearer: WatchappWatchClearer,
 ) : PebbleConnector {
     private val logger = Logger.withTag("PebbleConnector-$identifier")
     private val _state = MutableStateFlow<ConnectingPebbleState>(Inactive(identifier))
@@ -281,6 +283,7 @@ class RealPebbleConnector(
         timelineActionManager.init()
         appFetchProvider.init(watchInfo.platform.watchType)
         appMessageService.init()
+        watchappWatchClearer.init(watchInfo.platform.watchType, watchInfo.serial)
         companionAppLifecycleManager.init(identifier, watchInfo)
         phoneControlManager.init()
         musicControlManager.init()

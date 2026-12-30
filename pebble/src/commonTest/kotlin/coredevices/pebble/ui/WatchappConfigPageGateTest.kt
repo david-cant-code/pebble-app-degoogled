@@ -1,10 +1,14 @@
 package coredevices.pebble.ui
 
 import io.rebble.libpebblecommon.connection.FakeLibPebble
+import io.rebble.libpebblecommon.connection.LibPebble
+import io.rebble.libpebblecommon.connection.fakeWatch
 import io.rebble.libpebblecommon.database.entity.LockerAppPermissionType
 import io.rebble.libpebblecommon.locker.AppType
 import io.rebble.libpebblecommon.locker.PermissionSetting
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContains
@@ -92,5 +96,27 @@ class WatchappConfigPageGateTest {
             snackbars,
             "a granted app must get past the permission gate to the watch check",
         )
+    }
+
+    /** What "Settings" says on a connected watch that never gets a session of the app. */
+    private suspend fun saidWithoutASession(launch: suspend () -> Unit): List<String> {
+        val fake = FakeLibPebble()
+        fake.watches.value = listOf(fakeWatch(connected = true))
+        fake.setWatchappPermission(uuid, LockerAppPermissionType.Network, PermissionSetting.Allow)
+        val libPebble = object : LibPebble by fake {
+            override suspend fun launchApp(uuid: Uuid) = launch()
+        }
+        return mutableListOf<String>().also { installedApp().showSettings(NoOpNavBarNav, libPebble, topBarParams(it)) }
+    }
+
+    @Test
+    fun anAppThatGetsNoSessionEndsTheWaitWithAMessage() = runTest {
+        assertEquals(listOf("Loading WatchApp", "Test App settings failed to open"), saidWithoutASession {})
+        assertTrue(currentTime >= 30_000, "waited $currentTime ms")
+    }
+
+    @Test
+    fun anAppThatDoesNotStartIsNotWaitedFor() = runTest {
+        assertEquals(listOf("Loading WatchApp", "WatchApp failed to load"), saidWithoutASession { awaitCancellation() })
     }
 }
