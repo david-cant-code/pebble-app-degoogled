@@ -38,6 +38,8 @@ import io.rebble.libpebblecommon.services.blobdb.BlobDBService
 import io.rebble.libpebblecommon.services.blobdb.DbWrite
 import io.rebble.libpebblecommon.services.blobdb.WriteType
 import io.rebble.libpebblecommon.web.withTimeoutOr
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
@@ -50,6 +52,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
+import kotlin.concurrent.Volatile
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -158,6 +161,13 @@ class BlobDB(
         private val QUERY_REFRESH_PERIOD = 1.hours
         private val PREF_KEY_DEVICES_HAVE_SYNCED_SETTINGS = "devicesHaveSyncedSettings"
         private const val NUL_CHAR: Char = '\u0000'
+
+        /**
+         * Gravel: longer than the 3 s to end and 3 s to be stopped that the watch gives an app, or its worker, that closes
+         * alone. It waits for that before it acts on a change of its apps (PebbleOS v4.48.4, process_manager.c,
+         * prv_start_deinit_timer).
+         */
+        internal val APPS_QUIET_TIME = 7.seconds
     }
 
     private val logger = Logger.withTag("BlobDB-$watchIdentifier")
@@ -165,6 +175,11 @@ class BlobDB(
     // To prevent overlapping insert/delete operations
     private val operationLock = Mutex()
     private val databasesWhichWillSync = MutableStateFlow(setOf(BlobDatabase.WatchPrefs))
+    // Gravel: completes once init() has cleared the watch's databases, where it does.
+    private val readyForCommands = CompletableDeferred<Unit>()
+    // Gravel: runs for APPS_QUIET_TIME after each command that changes the watch's apps.
+    @Volatile
+    private var appsBusy: Job? = null
 
     /**
      * Run [query] continually, updating the query timestamp (so that it does not become stale).
@@ -334,6 +349,9 @@ class BlobDB(
                 }
             }
 
+            // Gravel: a change sent over an earlier connection may still be under way.
+            markAppsBusy()
+            readyForCommands.complete(Unit)
             blobDatabases.get().forEach { db ->
                 db.deleteStaleRecords(timeProvider.now().toEpochMilliseconds())
                 dynamicQuery(dao = db, insert = true) { dirty ->
@@ -467,6 +485,19 @@ class BlobDB(
         }
     }
 
+    /** Gravel: runs [commands] while no other insert or deletion is sent, [APPS_QUIET_TIME] after the last for an app. */
+    suspend fun <T> withAppsQuiet(commands: suspend () -> T): T {
+        readyForCommands.await()
+        while (true) {
+            appsBusy?.join()
+            operationLock.withLock { if (appsBusy?.isActive != true) return commands() }
+        }
+    }
+
+    /** Gravel: for use in [withAppsQuiet]. */
+    suspend fun sendAppCommand(command: (token: UShort) -> BlobCommand): BlobResponse.BlobStatus? =
+        sendWithTimeout(command(generateToken()))?.responseValue
+
     private fun generateToken(): UShort {
         return random.nextInt(0, UShort.MAX_VALUE.toInt()).toUShort()
     }
@@ -474,7 +505,12 @@ class BlobDB(
     private suspend fun sendWithTimeout(command: BlobCommand): BlobResponse? =
         withTimeoutOrNull(BLOBDB_RESPONSE_TIMEOUT) {
             blobDBService.send(command)
-        }
+        }.also { if (command.database.get() == BlobDatabase.App.id) markAppsBusy() }
+
+    private fun markAppsBusy() {
+        appsBusy?.cancel()
+        appsBusy = watchScope.launch { delay(APPS_QUIET_TIME) }
+    }
 }
 
 private fun UByteArray.keyAsString(db: BlobDatabase): String = when {

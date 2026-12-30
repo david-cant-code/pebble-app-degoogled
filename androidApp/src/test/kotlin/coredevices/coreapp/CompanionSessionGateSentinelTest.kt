@@ -8,7 +8,8 @@ import kotlin.test.assertTrue
 /**
  * Source sentinel for Gravel's call sites in the upstream-owned
  * `CompanionAppLifecycleManager`, which no unit test can construct (Room and WebView
- * dependencies): the lookup of a starting session's locker entry under the store lock, in
+ * dependencies): the session gate that keeps an app being reset out, the lookup of a starting
+ * session's locker entry under the store lock, in
  * `handleNewRunningApp` the comparison of the file's app with the locker
  * entry, the one-shot read of the Network grant and the PebbleKit toggle, Network grant and
  * denied-session switch watcher launches, and in
@@ -63,6 +64,22 @@ class CompanionSessionGateSentinelTest {
             if (!holds) add(message)
         }
 
+        check(
+            Regex("""latestRunningApp\s*=\s*\{\s*sessionGate\s*\.\s*allowedNow\(\s*appRunStateService\s*\.\s*runningApp\s*\.\s*value\s*,\s*watch\s*\)\s*\}""")
+                .containsMatchIn(code) &&
+                Regex("""sessionCoordinator\s*\.\s*run\(\s*sessionGate\s*\.\s*allowed\(\s*appRunStateService\s*\.\s*runningApp\s*,\s*watch\s*\)\s*\)""")
+                    .containsMatchIn(code),
+            "sessions follow the running app past the session gate",
+        )
+        check(
+            Regex("""mayStart\s*=\s*\{\s*sessionGate\s*\.\s*tryEnter\(\s*this\s*,\s*it\s*,\s*watch\s*\)\s*\}""").containsMatchIn(code),
+            "a session no longer registers with the session gate before it starts",
+        )
+        check(
+            Regex("""stopSession\s*=\s*\{\s*try\s*\{\s*handleAppStop\(\)\s*\}\s*finally\s*\{\s*sessionGate\s*\.\s*leave\(\s*this\s*\)\s*\}\s*\}""")
+                .containsMatchIn(code),
+            "a session no longer leaves the session gate once it has stopped",
+        )
         check(
             Regex("""startSession\s*=\s*\{\s*uuid\s*->\s*val\s+lockerEntry\s*=\s*lockerStoreLock\s*\.\s*withLock\s*\{\s*lockerEntryDao\s*\.\s*getEntry\(\s*uuid\s*\)\s*\}""")
                 .containsMatchIn(code),
@@ -194,6 +211,15 @@ class CompanionSessionGateSentinelTest {
     @Test
     fun knownBadEditsAreNoticed() {
         val edits: Map<String, Pair<String, (String) -> String>> = mapOf(
+            "sessions follow the running app itself" to ("past the session gate" to {
+                it.edited("sessionGate.allowed(appRunStateService.runningApp, watch)", "appRunStateService.runningApp")
+            }),
+            "a session leaves the gate before it has stopped" to ("once it has stopped" to {
+                it.edited("                handleAppStop()\n            } finally {\n                sessionGate.leave(this)\n", "                sessionGate.leave(this)\n            } finally {\n                handleAppStop()\n")
+            }),
+            "a session starts without registering" to ("before it starts" to {
+                it.edited("mayStart = { sessionGate.tryEnter(this, it, watch) },", "")
+            }),
             "the locker entry is read without the lock" to ("before it reads the locker entry" to {
                 it.edited("lockerStoreLock.withLock { lockerEntryDao.getEntry(uuid) }", "lockerEntryDao.getEntry(uuid)")
             }),

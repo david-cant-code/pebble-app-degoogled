@@ -1,7 +1,11 @@
 package io.rebble.libpebblecommon.di
 
 import android.app.Application
+import com.anopticlabs.gravel.pkjs.InstalledWatchappData
+import com.anopticlabs.gravel.pkjs.SavedWatchappData
 import com.anopticlabs.gravel.pkjs.WatchappIds
+import com.anopticlabs.gravel.pkjs.WatchesToClearFile
+import com.anopticlabs.gravel.pkjs.WatchesToClearStore
 import com.anopticlabs.gravel.pkjs.installWatchappIds
 import io.rebble.libpebblecommon.calendar.AndroidCalendarActionHandler
 import io.rebble.libpebblecommon.calendar.AndroidSystemCalendar
@@ -108,5 +112,7 @@ actual val platformModule: Module = module {
     single { PebbleKitCompanionRegistry.create(get<LibPebble>(), get(), get()) }
     single { PebbleKitWatchIdentity() }
     single<WatchappIds> { installWatchappIds(get<AppContext>().context) }
+    single<SavedWatchappData> { InstalledWatchappData(get<AppContext>().context) }
+    single<WatchesToClearStore> { WatchesToClearFile(get<AppContext>().context) }
     single { createPebbleKit2ProviderState(get(), get<LibPebble>(), get(), get(), get()) }
 }

@@ -94,6 +94,12 @@ class AppMessageService(
         return suspend { getReceivedMessagesChannel(appUuid) }.asFlow().flatMapConcat { it.receiveAsFlow() }
     }
 
+    /** Gravel: drops what the app sent and nothing on the phone has read. */
+    suspend fun dropUnread(appUuid: Uuid) {
+        val messages = getReceivedMessagesChannel(appUuid)
+        while (messages.tryReceive().isSuccess) Unit
+    }
+
     private suspend fun getReceivedMessagesChannel(appUuid: Uuid): Channel<AppMessageData> {
         receivedMessages[appUuid]?.let { return it }
 

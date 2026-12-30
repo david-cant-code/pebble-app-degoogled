@@ -15,6 +15,8 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,6 +39,8 @@ class AppOrderManager(
     private var stored: AppOrder = settings.getStringOrNull(settingsKey)?.let {
         json.decodeFromString(it)
     } ?: AppOrder(emptyList(), emptyList())
+    // Gravel: held while an order is compared, sent and recorded as sent.
+    private val sending = Mutex()
 
     /**
      * @param forceResend true when the watch was wiped (unfaithful / first connection).
@@ -49,6 +53,9 @@ class AppOrderManager(
             watchOrderChanges()
         }
     }
+
+    /** Gravel: for a change that loses the order on the watch; the next connection sends it if this one no longer does. */
+    suspend fun forgetSentOrder() = sending.withLock { settings.remove(settingsKey) }
 
     private suspend fun resendOrderAfterWatchRepopulated() {
         // Wait until the app blobdb has been re-inserted and acked by the watch, so the firmware
@@ -64,13 +71,20 @@ class AppOrderManager(
         } catch (e: TimeoutCancellationException) {
             logger.w { "Timed out waiting for locker re-sync; re-sending app order anyway" }
         }
-        val limit = watchConfigFlow.value.lockerSyncLimitV2
-        stored = AppOrder(
-            watchfaces = lockerDao.getAppOrderFlow(AppType.Watchface.code, limit).first(),
-            watchapps = lockerDao.getAppOrderFlow(AppType.Watchapp.code, limit).first(),
-        )
         logger.d { "Re-sending app order after watch wipe" }
-        updateOrder()
+        resendOrder()
+    }
+
+    /** Gravel: apart from the wait above, which takes a minute while the locker has an app the watch cannot run. */
+    suspend fun resendOrder() {
+        val limit = watchConfigFlow.value.lockerSyncLimitV2
+        sending.withLock {
+            stored = AppOrder(
+                watchfaces = lockerDao.getAppOrderFlow(AppType.Watchface.code, limit).first(),
+                watchapps = lockerDao.getAppOrderFlow(AppType.Watchapp.code, limit).first(),
+            )
+            updateOrder()
+        }
     }
 
     private fun watchOrderChanges() {
@@ -79,9 +93,11 @@ class AppOrderManager(
                 type = AppType.Watchapp.code,
                 limit = watchConfigFlow.value.lockerSyncLimitV2,
             ).distinctUntilChanged().collect { newOrder ->
-                if (newOrder != stored.watchapps) {
-                    stored = stored.copy(watchapps = newOrder)
-                    updateOrder()
+                sending.withLock {
+                    if (newOrder != stored.watchapps) {
+                        stored = stored.copy(watchapps = newOrder)
+                        updateOrder()
+                    }
                 }
             }
         }
@@ -90,9 +106,11 @@ class AppOrderManager(
                 type = AppType.Watchface.code,
                 limit = watchConfigFlow.value.lockerSyncLimitV2,
             ).distinctUntilChanged().collect { newOrder ->
-                if (newOrder != stored.watchfaces) {
-                    stored = stored.copy(watchfaces = newOrder)
-                    updateOrder()
+                sending.withLock {
+                    if (newOrder != stored.watchfaces) {
+                        stored = stored.copy(watchfaces = newOrder)
+                        updateOrder()
+                    }
                 }
             }
         }

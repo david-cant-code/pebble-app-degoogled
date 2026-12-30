@@ -52,6 +52,8 @@ class FakeTimelinePinRealDao : TimelinePinRealDao {
 
     override fun getEntryFlow(itemId: Uuid): Flow<TimelinePin?> = TODO("not faked")
 
+    override suspend fun forgetPinsOnWatch(parentId: Uuid, transport: String): Unit = TODO("not faked")
+
     override suspend fun getPinsForWatchapp(parentId: Uuid): List<TimelinePin> = TODO("not faked")
 }
 

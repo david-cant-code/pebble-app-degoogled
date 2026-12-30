@@ -13,6 +13,13 @@ interface TimelinePinRealDao : TimelinePinDao {
     suspend fun getPinsForWatchapp(parentId: Uuid): List<TimelinePin>
 
     /**
+     * Gravel: has the pins of an app the watch removed sent again. Those marked for deletion stay recorded, because the
+     * watch deletes only a few with the app (PebbleOS v4.48.4, timeline_item_storage.c, MAX_CHILDREN_PER_PIN).
+     */
+    @Query("DELETE FROM TimelinePinSyncEntity WHERE transport = :transport AND recordId IN (SELECT itemId FROM TimelinePinEntity WHERE parentId = :parentId AND deleted = 0)")
+    suspend fun forgetPinsOnWatch(parentId: Uuid, transport: String)
+
+    /**
      * You probably should use this instead of [markForDeletion].
      */
     @Transaction

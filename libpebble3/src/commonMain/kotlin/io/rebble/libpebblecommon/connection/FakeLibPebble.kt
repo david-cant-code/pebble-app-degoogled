@@ -1,5 +1,6 @@
 package io.rebble.libpebblecommon.connection
 
+import com.anopticlabs.gravel.pkjs.WatchappResetResult
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -403,6 +404,14 @@ class FakeLibPebble : LibPebble {
     // OtherPebbleApps interface
     override fun otherPebbleCompanionAppsInstalled(): StateFlow<List<OtherPebbleApp>> =
         MutableStateFlow(emptyList())
+
+    override val lastResets = MutableStateFlow<Map<Uuid, WatchappResetResult?>>(emptyMap())
+
+    override fun canReset(app: Uuid): Boolean = true
+
+    override suspend fun resetWatchapp(app: Uuid): WatchappResetResult = WatchappResetResult.Reset
+
+    override suspend fun leavesDataOnWatch(app: Uuid): Boolean = false
 
     override suspend fun getAccountToken(appUuid: Uuid): String? {
         return ""

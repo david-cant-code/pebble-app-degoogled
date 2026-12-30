@@ -5,6 +5,7 @@ import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import io.rebble.libpebblecommon.LibPebbleConfig
 import io.rebble.libpebblecommon.WatchConfig
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.toList
@@ -42,6 +43,8 @@ class CompanionSessionCoordinatorTest {
          */
         var startGate: CompletableDeferred<Unit>? = null
 
+        var mayStart = true
+
         val coordinator = CompanionSessionCoordinator(
             latestRunningApp = { runningApp.value },
             currentSessionApp = { currentApp },
@@ -57,6 +60,7 @@ class CompanionSessionCoordinatorTest {
                 startGate?.await()
                 log += "start:$uuid:end"
             },
+            mayStart = { mayStart },
         )
     }
 
@@ -132,6 +136,25 @@ class CompanionSessionCoordinatorTest {
     }
 
     @Test
+    fun anAppRefusedAtItsStartIsStartedWhenItIsSentAgain() = runTest {
+        val h = Harness()
+        val events = MutableSharedFlow<Uuid?>(extraBufferCapacity = 10)
+        backgroundScope.launch { h.coordinator.run(events) }
+        runCurrent()
+        h.runningApp.value = appA
+        h.mayStart = false
+        events.tryEmit(appA)
+        runCurrent()
+        assertEquals(listOf("stop"), h.log)
+
+        h.mayStart = true
+        events.tryEmit(appA)
+        runCurrent()
+
+        assertEquals(listOf("stop", "stop", "start:$appA:begin", "start:$appA:end"), h.log)
+    }
+
+    @Test
     fun restartRequestForTheLiveSessionRestartsIt() = runTest {
         val h = harness()
         h.runningApp.value = appA
@@ -146,6 +169,18 @@ class CompanionSessionCoordinatorTest {
             ),
             h.log,
         )
+    }
+
+    @Test
+    fun aRestartRequestForAnAppThatMayNoLongerStartOnlyStopsIt() = runTest {
+        val h = harness()
+        h.runningApp.value = appA
+        runCurrent()
+
+        h.mayStart = false
+        h.coordinator.requestRestart(appA, h.coordinator.currentGeneration)
+        runCurrent()
+        assertEquals(listOf("stop", "start:$appA:begin", "start:$appA:end", "stop"), h.log)
     }
 
     @Test

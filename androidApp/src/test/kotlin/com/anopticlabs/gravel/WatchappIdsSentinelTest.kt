@@ -114,6 +114,17 @@ class WatchappIdsSentinelTest {
         )
     }
 
+    @Test
+    fun aStartWaitsForAResetApp() {
+        val locker = TrackedTree.file("libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/locker/Locker.kt")
+            .readText().withoutLineComments()
+        assertTrue(
+            Regex("""withTimeout\(timeout\) \{\s*watchappSessionGate\.awaitAllowed\(id, identifier\.asString\)\s*lockerEntryDao\.dirtyRecordsForWatchInsert\(""")
+                .containsMatchIn(locker),
+            "waitUntilAppSyncedToWatch no longer waits for a reset app to be back",
+        )
+    }
+
     private val settingsScreen = "pebble/src/commonMain/kotlin/coredevices/pebble/ui/WatchSettingsScreen.kt"
     private val copyTokenItem =
         Regex("""basicSettingsActionItem\(\s*title = "Copy PKJS account token",(.*?)\n {16}\),""", RegexOption.DOT_MATCHES_ALL)
@@ -149,7 +160,7 @@ class WatchappIdsSentinelTest {
 
     @Test
     fun theSecretsAreInTheBackedUpFilesDirectory() {
-        val source = TrackedTree.file("$pkjs/HmacWatchappIds.kt").readText()
+        val source = TrackedTree.file("$pkjs/HmacWatchappIds.kt").readText().withoutLineComments()
         assertTrue(
             Regex("""fun installWatchappIds\(context: Context\): WatchappIds = installWatchappIds\(context\s*\.\s*filesDir\)\n""").containsMatchIn(source) &&
                 Regex("""WatchappIdSecret\(\s*File\(\s*filesDir\s*,\s*WATCHAPP_ID_SECRET_FILE\s*\)\s*\)\n""").containsMatchIn(source) &&
@@ -167,6 +178,28 @@ class WatchappIdsSentinelTest {
         assertTrue(
             "File(dir, \"\$WATCHAPP_ID_SECRET_FILE-\$app\")" in source,
             "the name of a reset app's secret file changed, which gives reset apps their old IDs again",
+        )
+        val watches = TrackedTree.file("$pkjs/InstalledWatchappData.kt").readText().withoutLineComments()
+        assertTrue(
+            "File(context.filesDir, \"watchapp_watches_to_clear\")" in watches,
+            "the watches still to clear moved, which leaves them uncleared after an update",
+        )
+    }
+
+    @Test
+    fun aConnectedWatchIsClearedForResetApps() {
+        val connector = TrackedTree.file("libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/connection/TransportConnector.kt")
+            .readText().withoutLineComments()
+        assertTrue(
+            Regex("""watchappWatchClearer\.init\(watchInfo\.platform\.watchType, watchInfo\.serial\)\s*companionAppLifecycleManager\.init\(""")
+                .containsMatchIn(connector),
+            "a connection no longer clears the watch for apps that were reset, or not before their sessions may start",
+        )
+        val module = TrackedTree.file("libpebble3/src/commonMain/kotlin/io/rebble/libpebblecommon/di/LibPebbleModule.kt")
+            .readText().withoutLineComments()
+        assertTrue(
+            Regex("""knownWatches = \{ knownWatches\.knownWatches\(\)\.map \{ it\.transportIdentifier \}\.toSet\(\) \}""").containsMatchIn(module),
+            "a reset no longer notes each known watch under the name its connection looks for",
         )
     }
 }

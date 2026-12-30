@@ -7,6 +7,7 @@ import co.touchlab.kermit.Logger
 import com.anopticlabs.gravel.locker.PbwDownloadGate
 import com.anopticlabs.gravel.locker.UnboundPbwDownloadGate
 import com.anopticlabs.gravel.pkjs.UnreportedNetworkDenyEnforcement
+import com.anopticlabs.gravel.pkjs.WatchappResets
 import com.anopticlabs.gravel.pkjs.NetworkDenyEnforcement
 import com.anopticlabs.gravel.watchapp.InjectedWatchAppCaptures
 import com.anopticlabs.gravel.watchapp.WatchAppCaptures
@@ -98,7 +99,7 @@ sealed class PebbleConnectionEvent {
 @Stable
 interface LibPebble : Scanning, RequestSync, LockerApi, NotificationApps, WatchappPermissions, CallManagement, Calendar,
     OtherPebbleApps, PKJSToken, Watches, Errors, Contacts, AnalyticsEvents, HealthApi, WatchPrefs,
-    SystemGeolocation, Timeline, Vibrations, Weather, HealthDataApi {
+    SystemGeolocation, Timeline, Vibrations, Weather, HealthDataApi, WatchappResets {
     fun init()
 
     val config: StateFlow<LibPebbleConfig>
@@ -443,6 +444,7 @@ class LibPebble3(
     private val watchPreferences: WatchPrefs,
     private val weatherManager: WeatherManager,
     private val watchappPermissions: WatchappPermissions,
+    private val watchappResets: WatchappResets,
 ) : LibPebble, Scanning by scanning, RequestSync by webSyncManager, LockerApi by locker,
     NotificationApps by notificationApi, WatchappPermissions by watchappPermissions,
     Calendar by phoneCalendarSyncer,
@@ -450,7 +452,7 @@ class LibPebble3(
     Errors by errorTracker, Contacts by contacts, AnalyticsEvents by analytics,
     HealthApi by health, SystemGeolocation by systemGeolocation, Timeline by timeline,
     Vibrations by notificationApi, WatchPrefs by watchPreferences, Weather by weatherManager,
-    HealthDataApi by health {
+    HealthDataApi by health, WatchappResets by watchappResets {
     private val logger = Logger.withTag("LibPebble3")
     private val initialized = AtomicBoolean(false)
 
