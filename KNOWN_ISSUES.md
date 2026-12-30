@@ -621,9 +621,9 @@ that two of their apps run on the same watch. An app you allow online can
 still recognize you, and its developer may be able to link their apps, by:
 
 - the app's own IDs and what it saves, which stay the same each time it
-  runs. Removing the app does not clear them. An encrypted backup (from
-  Android 9) or a phone-to-phone transfer (from Android 12) carries them to
-  a new phone.
+  runs, until you reset them (below). Removing the app does not clear them.
+  An encrypted backup (from Android 9) or a phone-to-phone transfer (from
+  Android 12) carries them to a new phone.
 - your IP address.
 - what it can read, for example the watch's model, color, language and
   firmware version, health data the watch gives it, the phone's language,
@@ -645,7 +645,30 @@ it tells sites the name of the app, whichever app that is
 (`X-Requested-With`; Chromium 153.0.8010.11,
 `aw_proxying_url_loader_factory.cc`, `SetRequestedWithHeader`).
 
-A button that gives an app new IDs is planned.
+"Reset app ID and data", on the page of each app you installed other than
+the Notebook watch app, deletes what the app saved on the phone and the
+watch and gives it new IDs. A watch that isn't connected is cleared the
+next time it connects. A reset does not change the permanent watch ID while
+that switch is on, and does not reach:
+
+- what the developer's server or a companion app has.
+- a backup made before the reset. Restoring it brings back the app's data
+  and IDs from then.
+- a watch that Gravel no longer lists.
+- what an app written in JavaScript for the watch saved there. The watch
+  keeps it, also when the app is removed.
+- wake-ups the app scheduled on the watch, each of which can hand the app a
+  number from before.
+- notifications the app showed, which stay in the watch's list.
+- on an older Android System WebView, some of what the app's pages stored
+  (above).
+
+If you restore a backup made while a watch was still waiting to be cleared,
+that watch is cleared once more, and what the app saved there since is
+deleted.
+
+The other ways in the list above still work after a reset, so a developer
+may be able to tell that the new IDs belong to you.
 
 ## Google's WebView can send crash reports from Gravel
 

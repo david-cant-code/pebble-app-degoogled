@@ -115,7 +115,9 @@ The first three are settings you can change:
   - Each watchapp gets its own random IDs for your watch and account.
     Upstream makes them from the watch's serial number or your account, and
     a developer's store apps share them. An app with internet access can
-    still recognize you by what it saves itself (see `KNOWN_ISSUES.md`).
+    still recognize you by what it saves itself (see `KNOWN_ISSUES.md`). A
+    button on the app's page (the Notebook watch app has none) gives it new
+    IDs and deletes what it saved; `KNOWN_ISSUES.md` lists what stays.
   - The app's other exported Android interfaces are authorization-gated or
     removed, apart from the main screen, which takes links and files from
     any app (`DESIGN_NOTES.md`, Files and links from other apps).

@@ -692,9 +692,10 @@ backups, and from API 31 device transfers too, carry it together with the
 apps' saved data, so a restored phone gives each app the IDs that data
 holds; a new install without a backup gives every app new ones. A file
 that is missing, not 32 bytes long or all zeros is replaced, which also
-gives every app new IDs. A file that cannot be read is left alone, and a
-new secret that may not be stored is still used; in both cases the IDs may
-last only until the app's process ends.
+gives new IDs to every app that was not reset (Reset, below). A file that
+cannot be read is left alone, and a new secret that may not be stored is
+still used; in both cases the IDs may last only until the app's process
+ends.
 
 The watch serial is in the watch token's input so the token differs per
 watch, and apps that keep settings per watch under it can tell two
@@ -736,6 +737,88 @@ developer of a listing that has since been replaced; upstream's account
 token; an item an app named after its account token while that was empty
 (0.5.2, or signed out before it); and the watch's Bluetooth address,
 which the `ready` event carried up to 0.5.2.
+
+**Reset.** A button on an installed app's page deletes what the app saved
+and gives it new IDs (`WatchappReset`). It empties the app's localStorage
+and its settings page's, deletes its timeline pins, and then gives the app
+a secret file of its own, which its IDs come from instead of the
+install's. The file is kept and backed up like the install's. It stays
+when the app is removed, because without it the app has the IDs from
+before the reset again. The app's access choices stay, and so does its
+permanent watch ID while that is on. The new secret comes last: a reset
+that fails earlier can be repeated, and leaves no old data beside a new
+ID. A reset starts only once the phone has the app's file, which each watch
+asks for again. The library keeps how the last reset of each app went
+(`WatchappResets.lastResets`), so the page shows a reset that runs or
+failed after it was closed, until Gravel's process ends. The Notebook watch
+app has no button (`WatchappResets.canReset`): a reset does not touch the
+Notebook, where its recordings are.
+
+A session saves the app's data as it ends, so a reset first waits for the
+app's sessions to stop, and `WatchappSessionGate` keeps new ones out
+meanwhile. The watch has storage of its own for the app, which it deletes
+only when the app is removed from it (source: `WatchappWatchClearer`). A
+reset notes every watch in the known-watch table as still to be cleared,
+in a file. A connected watch is cleared after the reset, any other when it
+next connects, and until then the app gets no session on that watch. A
+watch that connects under its other Bluetooth address is recognized by its
+serial number.
+
+To clear a watch, `WatchappWatchClearer` stops the app if it runs, removes
+it and adds it back. In between it deletes the app's text in the watch's
+launcher, which a removal leaves there, and drops messages from the app
+that nothing on the phone has read. Other sync commands, notifications
+included, wait meanwhile: a second or two, about 7 seconds for an app with
+a background worker, and up to about a minute if the watch is slow to close
+the app or to answer. A clear that fails is tried again after 30 seconds. An
+app the watch does not list is added first, hidden, so that its storage
+goes with the removal. The menu order is sent again, because the watch
+files an added app under a new number.
+
+A watchapp the clear closed is started again if the watch then shows its
+launcher or a watchface. The watch forgets a chosen watchface it does not
+have, so a watchface the clear closed is started again over the launcher or
+TicToc, after a second try or a reconnect too, unless Gravel was restarted
+in between.
+
+What the phone cannot see or do here:
+
+- The watch skips the work of a removal while it still waits for another
+  app or worker to close, and answers as if it had done it (PebbleOS
+  v4.48.4, `app_install_manager.c`, `app_install_do_callbacks`). A clear
+  removes an app only once the last change of the watch's apps is 7 seconds
+  old. An ordinary update or removal of a running app with a worker can take
+  longer, and an app reset in that time can keep its storage.
+- The watch does not say when it has deleted the storage of an app that has
+  closed. The clear allows it a second.
+- The phone does not know which watchface is chosen. If the app is chosen
+  and the watch looks for it while it is away, with another app open at
+  the reset, TicToc stays chosen. TicToc also replaces the chosen watchface
+  if the watch is stuck in that watchface's loading screen, and the loading
+  Gravel starts to free it fails (PebbleOS v4.48.4, `app_fetch_ui.c`,
+  `prv_app_fetch_failure`).
+- A background worker the removal stopped is not started again. There is
+  no command for that.
+- A backup made before a watch was cleared has it noted. After a restore
+  that watch is cleared once more, with what the app saved there since.
+
+A reset does not reach:
+
+- copies on a server or in a companion app, or in a backup: restoring one
+  made before the reset brings back the data and the IDs from then.
+- a watch Gravel no longer listed at the time.
+- what an app written in JavaScript for the watch saved there (source:
+  `WatchappResets.leavesDataOnWatch`). The dialog says so if the app's
+  store listing, or its file on the phone, shows that it is one.
+- notifications the app showed. They stay in the watch's list, which a
+  restart of the watch empties (PebbleOS v4.48.4, `notification_storage.c`,
+  `notification_storage_init`), and in Gravel's database, which drops them
+  at a connection a day or more later (`BlobDB`, `deleteStaleRecords`).
+- wake-ups the app scheduled on the watch, which still start it and hand it
+  a number it chose (PebbleOS v4.48.4, `services/wakeup/service.c`,
+  `wakeup_dispatcher_sys_work`).
+- what an older WebView keeps between sessions (Watchapp browser data,
+  below).
 
 **Watchapp browser data.** PebbleKit JS sessions with Network on share one
 page origin, where IndexedDB, the Cache API and partitioned cookies

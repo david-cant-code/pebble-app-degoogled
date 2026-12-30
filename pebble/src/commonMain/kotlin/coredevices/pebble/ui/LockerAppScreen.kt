@@ -74,6 +74,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.touchlab.kermit.Logger
 import coil3.compose.AsyncImage
+import com.anopticlabs.gravel.pkjs.ResetWatchappButton
 import coredevices.database.AppstoreSource
 import coredevices.database.AppstoreSourceDao
 import coredevices.pebble.Platform
@@ -478,6 +479,12 @@ fun LockerAppScreen(topBarParams: TopBarParams, uuid: Uuid?, navBarNav: NavBarNa
                             WatchappPermissionControls(
                                 uuid = entry.uuid,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            )
+                            ResetWatchappButton(
+                                app = entry.uuid,
+                                title = entry.title,
+                                say = topBarParams::showSnackbar,
+                                modifier = Modifier.padding(horizontal = 10.dp),
                             )
                         }
 
@@ -1063,8 +1070,9 @@ suspend fun CommonApp.showSettings(
                 watch.currentPKJSSession.value
             } else {
                 logger.d("Launching app $uuid for pkjs settings...")
-                libPebble.launchApp(this, topBarParams, watch.identifier)
-                watch.currentPKJSSession.first { it?.uuid == uuid }
+                // Gravel: launchApp has said what went wrong. An app that starts can still get no session.
+                if (!libPebble.launchApp(this, topBarParams, watch.identifier)) return
+                withTimeoutOrNull(30.seconds) { watch.currentPKJSSession.first { it?.uuid == uuid } }
             }
             if (session?.uuid != uuid) {
                 logger.e("PKJS session UUID mismatch: expected $uuid, got ${session?.uuid}")
