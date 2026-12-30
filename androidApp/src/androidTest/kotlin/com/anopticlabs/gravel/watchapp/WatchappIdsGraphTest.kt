@@ -38,7 +38,7 @@ class WatchappIdsGraphTest {
         val idA = accountId(appA)
 
         assertEquals(32L, secretFile.length())
-        assertEquals(HmacWatchappIds(secretFile::readBytes).accountId(appA), idA)
+        assertEquals(HmacWatchappIds { secretFile.readBytes() }.accountId(appA), idA)
         assertEquals(idA, accountId(appA))
         assertNotEquals(idA, accountId(appB))
     }

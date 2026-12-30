@@ -148,19 +148,25 @@ class WatchappIdsSentinelTest {
     }
 
     @Test
-    fun theSecretIsInTheBackedUpFilesDirectory() {
+    fun theSecretsAreInTheBackedUpFilesDirectory() {
         val source = TrackedTree.file("$pkjs/HmacWatchappIds.kt").readText()
         assertTrue(
-            Regex("""WatchappIdSecret\(\s*File\(\s*context\s*\.\s*filesDir\s*,\s*WATCHAPP_ID_SECRET_FILE\s*\)\s*\)\n""").containsMatchIn(source),
-            "installWatchappIds no longer keeps its secret in the files directory",
+            Regex("""fun installWatchappIds\(context: Context\): WatchappIds = installWatchappIds\(context\s*\.\s*filesDir\)\n""").containsMatchIn(source) &&
+                Regex("""WatchappIdSecret\(\s*File\(\s*filesDir\s*,\s*WATCHAPP_ID_SECRET_FILE\s*\)\s*\)\n""").containsMatchIn(source) &&
+                Regex("""ResetAppSecrets\(\s*filesDir\s*\)\n""").containsMatchIn(source),
+            "installWatchappIds no longer keeps its secrets in the files directory",
         )
         assertTrue(
-            Regex("""override val lasting: Boolean get\(\) = secret\.isStored\(\)""").containsMatchIn(source),
-            "installWatchappIds no longer says when its secret is not stored",
+            Regex("""override fun lasting\(app: Uuid\): Boolean = secretOf\(app\)\.isStored\(\)""").containsMatchIn(source),
+            "installWatchappIds no longer says when an app's secret is not stored",
         )
         assertTrue(
             Regex("""const val WATCHAPP_ID_SECRET_FILE = "watchapp_id_secret"""").containsMatchIn(source),
             "the secret's file name changed, which gives every app new IDs",
+        )
+        assertTrue(
+            "File(dir, \"\$WATCHAPP_ID_SECRET_FILE-\$app\")" in source,
+            "the name of a reset app's secret file changed, which gives reset apps their old IDs again",
         )
     }
 }

@@ -30,7 +30,7 @@ class InstallWatchappIdsDeviceTest {
 
         assertTrue(id.matches(Regex("[0-9a-f]{32}")), "not 32 lowercase hex: $id")
         assertEquals(32L, secretFile.length())
-        assertEquals(id, HmacWatchappIds(secretFile::readBytes).accountId(app))
+        assertEquals(id, HmacWatchappIds { secretFile.readBytes() }.accountId(app))
     }
 
     @Test
